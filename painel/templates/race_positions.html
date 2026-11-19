@@ -448,9 +448,9 @@ const RaceChart = ({ data, hidden, onMouseMove, onMouseLeave, containerW, hoverD
 
 // ── APP ───────────────────────────────────────────────────────────────────────
 const App = () => {
-  const [sessions, setSessions] = useState([]);
   const [sessId,   setSessId]   = useState(null);
   const [data,     setData]     = useState(null);
+  const [sessInfo, setSessInfo] = useState({});
   const [loading,  setLoading]  = useState(false);
   const [error,    setError]    = useState(null);
   const [hidden,   setHidden]   = useState(new Set());
@@ -461,11 +461,17 @@ const App = () => {
   const containerRef = useRef(null);
 
   useEffect(() => {
-    fetch('/historico_sessoes').then(r=>r.json()).then(arr=>{
-      const list=Array.isArray(arr)?arr:(arr.sessoes||[]);
-      setSessions(list);
-      if (list.length>0) setSessId(list[0].id);
-    }).catch(()=>setError('Erro ao carregar sessões'));
+    const urlParams = new URLSearchParams(window.location.search);
+    const idFromUrl = urlParams.get('sessao');
+    
+    if (idFromUrl) {
+      setSessId(Number(idFromUrl));
+    } else {
+      fetch('/historico_sessoes').then(r=>r.json()).then(arr=>{
+        const list=Array.isArray(arr)?arr:(arr.sessoes||[]);
+        if (list.length>0) setSessId(list[0].id);
+      }).catch(()=>setError('Erro ao carregar sessões'));
+    }
   }, []);
 
   useEffect(() => {
@@ -476,6 +482,7 @@ const App = () => {
       fetch(`/api/race_positions/${sessId}/ultrapassagens`).then(r=>r.json()),
     ]).then(([d,ul])=>{
       setData({...d, ultrapassagens:Array.isArray(ul)?ul:[]});
+      setSessInfo(d.sessao || {});
       setLoading(false);
     }).catch(()=>{setError('Erro ao carregar dados');setLoading(false);});
   }, [sessId]);
@@ -496,7 +503,6 @@ const App = () => {
     setHidden(prev=>{ const n=new Set(prev); n.has(idx)?n.delete(idx):n.add(idx); return n; });
   }, []);
 
-  const sessInfo = sessions.find(s=>s.id===sessId);
   const pilotos  = data?.pilotos||[];
   const ultra    = data?.ultrapassagens||[];
 
@@ -516,7 +522,7 @@ const App = () => {
         <div>
           <div style={{ fontFamily:"'Orbitron',monospace", fontSize:16, fontWeight:900, letterSpacing:4, textTransform:'uppercase' }}>Race Positions</div>
           <div style={{ fontSize:12, color:'var(--label)', marginTop:2, letterSpacing:1 }}>
-            {sessInfo ? `${sessInfo.nome_pista||'?'} · ${sessInfo.tipo_sessao||'?'} · ${data?.max_volta||'?'} voltas` : '—'}
+            {sessInfo.nome_pista ? `${sessInfo.nome_pista} · ${sessInfo.tipo_sessao || '?'} · ${data?.max_volta || '?'} voltas` : '—'}
           </div>
         </div>
 
@@ -527,11 +533,7 @@ const App = () => {
         )}
 
         <div style={{ marginLeft:'auto', display:'flex', gap:10, alignItems:'center' }}>
-          <select value={sessId||''} onChange={e=>setSessId(Number(e.target.value))} style={{ background:'#0d0f1c', color:'var(--text)', border:'1px solid var(--border2)', borderRadius:6, padding:'7px 12px', fontFamily:"'Rajdhani',sans-serif", fontSize:13, fontWeight:600, cursor:'pointer', outline:'none', minWidth:260 }}>
-            {sessions.map(s=>(
-              <option key={s.id} value={s.id}>#{s.id} — {s.nome_pista||'?'} ({s.tipo_sessao||'?'})</option>
-            ))}
-          </select>
+          <a href="/" style={{ padding:'7px 16px', background:'var(--card)', color:'var(--label)', borderRadius:6, textDecoration:'none', fontSize:12, fontWeight:700, textTransform:'uppercase', letterSpacing:1, border:'1px solid var(--border)', transition:'all .2s' }}>← Histórico</a>
           <button onClick={()=>setTab('chart')} style={BtnStyle(tab==='chart')}>Gráfico</button>
           <button onClick={()=>setTab('stats')} style={BtnStyle(tab==='stats')}>Stats</button>
         </div>

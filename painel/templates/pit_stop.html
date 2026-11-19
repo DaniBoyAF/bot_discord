@@ -240,13 +240,14 @@
         .timeline-total .lbl { font-size:10px; letter-spacing:2px; color:#8a8db0; text-transform:uppercase; }
         .timeline-total .val { font-family:'Titillium Web',sans-serif; font-size:44px; font-weight:900; color:#e10600; line-height:1; }
 
-        .timeline-rows { display:flex; flex-direction:column; gap:6px; }
+        .timeline-rows { display:flex; flex-direction:column; gap:18px; }
         .timeline-row { display:grid; grid-template-columns: 120px 1fr 70px; align-items:center; gap:14px; padding:6px 0; }
         .timeline-row:hover { background:rgba(255,255,255,0.02); border-radius:4px; }
         .timeline-driver { font-size:13px; font-weight:800; color:#e8eaf6; letter-spacing:.5px; text-transform:uppercase; text-align:right; padding-right:8px; }
         .timeline-driver.win { color:#ffd400; }
 
-        .timeline-bar { position:relative; height:26px; background:#111420; border-radius:2px; overflow:hidden; border:1px solid #1a1d2e; }
+        .timeline-bar-wrap { position:relative; height:26px; }
+        .timeline-bar { position:absolute; inset:0; background:#111420; border-radius:2px; overflow:hidden; border:1px solid #1a1d2e; }
         .timeline-stint { position:absolute; top:0; height:100%; }
         .timeline-stint.SS { background:linear-gradient(180deg,#c04cff,#8000b8); }
         .timeline-stint.S  { background:linear-gradient(180deg,#ff2d2d,#a00000); }
@@ -255,8 +256,8 @@
         .timeline-stint.I  { background:linear-gradient(180deg,#43B02A,#1c5c12); }
         .timeline-stint.W  { background:linear-gradient(180deg,#0072C6,#003a66); }
 
-        .timeline-pit { position:absolute; top:-2px; bottom:-2px; width:2px; background:#ffd400; z-index:5; box-shadow:0 0 6px rgba(255,212,0,.8); }
-        .timeline-pit-lap { position:absolute; top:-18px; font-family:'Titillium Web',sans-serif; font-size:10px; font-weight:800; color:#ffd400; transform:translateX(-50%); white-space:nowrap; }
+        .timeline-pit { position:absolute; top:0; bottom:0; width:2px; background:#ffd400; z-index:5; box-shadow:0 0 6px rgba(255,212,0,.8); }
+        .timeline-pit-lap { position:absolute; top:-18px; font-family:'Titillium Web',sans-serif; font-size:10px; font-weight:800; color:#ffd400; transform:translateX(-50%); white-space:nowrap; z-index:10; }
 
         .timeline-count { font-family:'Titillium Web',sans-serif; font-size:20px; font-weight:900; color:#fff; text-align:center; }
         .timeline-count.zero { color:#5a5d78; }
@@ -585,6 +586,12 @@
                             pairs = removeOutliersPairs(pairs);
                             if (pairs.length >= 5) pairs = removeOutliersPairs(pairs);
                         }
+                        
+                        // 🆕 ADICIONE ESTAS LINHAS AQUI:
+                        const todasVoltasPlot = voltasDoStint
+                            .map(v => ({ tempo: v.tempo_total, numVolta: v.numero_volta }))
+                            .filter(t => t.tempo != null && t.tempo > 0);
+
 
                         const tempos      = pairs.map(p => p.tempo);
                         const temposVoltas = pairs.map(p => p.numVolta);
@@ -707,6 +714,9 @@
                             volta_inicio: _voltaInicio,   // ✅ sempre
                             volta_fim: voltaFimEfetiva,
                             total_voltas: totalVoltasEfetivo,
+                            // 🆕 ADICIONE ESTAS DUAS LINHAS:
+                            allTempos: todasVoltasPlot.map(p => p.tempo),
+                            allVoltas: todasVoltasPlot.map(p => p.numVolta),
                             tempos,
                             temposVoltas,
                             avgTime,
@@ -901,10 +911,15 @@
 
                     ctx.clearRect(0, 0, width, height);
 
-                    const tempos = stint.tempos;
+                    // 🆕 Usa allTempos para plotar TUDO
+                    const tempos = stint.allTempos || stint.tempos;
+                    const temposVoltas = stint.allVoltas || stint.temposVoltas;
+
                     if (tempos.length === 0) return;
 
                     const singlePoint = tempos.length === 1;
+                    
+                    // Define os limites (mínimo e máximo) dos tempos plotados
                     let minTime = Math.min(...tempos) - 0.5;
                     let maxTime = Math.max(...tempos) + 0.5;
 
@@ -913,8 +928,21 @@
                         maxTime = tempos[0] + 1;
                     }
 
-                    const timeRange = maxTime - minTime || 1;
+                    // 🆕 Pega os limites dos tempos VÁLIDOS (para não achatar o gráfico com voltas de box)
+                    const validTimes = stint.tempos;
+                    const bestValid = validTimes.length > 0 ? Math.min(...validTimes) : minTime;
+                    const worstValid = validTimes.length > 0 ? Math.max(...validTimes) : maxTime;
 
+                    // 🆕 Limita o teto para voltas de box não esmagarem o gráfico
+                    if (maxTime > worstValid + 10) {
+                        maxTime = worstValid + 10;
+                    }
+                    if (minTime < bestValid - 5) {
+                        minTime = bestValid - 5;
+                    }
+
+                    const timeRange = maxTime - minTime || 1;
+                    
                     const padding = { top: 24, right: 10, bottom: 25, left: 5 };
                     const chartWidth  = width  - padding.left - padding.right;
                     const chartHeight = height - padding.top  - padding.bottom;
@@ -977,20 +1005,8 @@
                         });
                     });
 
-                    if (tempos.length >= 2) {
-                        const startY = stint.avgTime - stint.deltaPerLap * (tempos.length / 2);
-                        const endY   = stint.avgTime + stint.deltaPerLap * (tempos.length / 2);
-                        const y1 = padding.top + ((maxTime - startY) / timeRange) * chartHeight;
-                        const y2 = padding.top + ((maxTime - endY)   / timeRange) * chartHeight;
-
-                        ctx.beginPath();
-                        ctx.moveTo(padding.left, y1);
-                        ctx.lineTo(padding.left + chartWidth, y2);
-                        ctx.strokeStyle = tyreColor.bg;
-                        ctx.lineWidth = 2.5;
-                        ctx.stroke();
-                    }
-
+                    // (Linha de regressão ocultada para não distorcer com voltas de box)
+                    
                     pointsRef.current = [];
 
                     const danoMapStint = {};
@@ -998,13 +1014,17 @@
                         danoMapStint[d.numVolta] = d;
                     });
 
-                    const temposVoltas = stint.temposVoltas || [];
+                    const stIni = stint.volta_inicio || 1;
+                    const stFim = stint.volta_fim || 1;
+                    const stLapSpan = Math.max(stFim - stIni, 1);
 
                     tempos.forEach((tempo, i) => {
-                        const x = singlePoint
-                            ? padding.left + chartWidth / 2
-                            : padding.left + (i / (tempos.length - 1)) * chartWidth;
-                        const y = padding.top + ((maxTime - tempo) / timeRange) * chartHeight;
+                        const numVolta = temposVoltas[i] || (stIni + i);
+                        const x = padding.left + ((numVolta - stIni) / stLapSpan) * chartWidth;
+                        
+                        // Se a volta for muito lenta (box), joga ela pro topo do gráfico
+                        const rawY = padding.top + ((maxTime - tempo) / timeRange) * chartHeight;
+                        const y = Math.max(padding.top + 5, rawY);
 
                         pointsRef.current.push({ x, y, tempo, idx: i });
 
@@ -1021,8 +1041,7 @@
                         ctx.lineWidth = 1.5;
                         ctx.stroke();
 
-                        const numVolta = temposVoltas[i];
-                        const danoNaVolta = numVolta != null ? danoMapStint[numVolta] : null;
+                        const danoNaVolta = danoMapStint[numVolta];
 
                         if (danoNaVolta && danoNaVolta.temDanoAsa) {
                             const iconY = y - 11;
@@ -1076,7 +1095,8 @@
                         ctx.globalAlpha = 0.9;
 
                         pv.forEach((v, i) => {
-                            const x = padding.left + (i / Math.max(pv.length - 1, 1)) * chartWidth;
+                            const lap = v.numero_volta || (stIni + i);
+                            const x = padding.left + ((lap - stIni) / stLapSpan) * chartWidth;
                             const deg = Math.max(0, Math.min(100, Number(v.desgaste_medio) || 0));
                             const y = padding.top + ((100 - deg) / 100) * chartHeight;
 
@@ -1086,7 +1106,8 @@
                         ctx.stroke();
 
                         pv.forEach((v, i) => {
-                            const x = padding.left + (i / Math.max(pv.length - 1, 1)) * chartWidth;
+                            const lap = v.numero_volta || (stIni + i);
+                            const x = padding.left + ((lap - stIni) / stLapSpan) * chartWidth;
                             const deg = Math.max(0, Math.min(100, Number(v.desgaste_medio) || 0));
                             const y = padding.top + ((100 - deg) / 100) * chartHeight;
 
@@ -1121,7 +1142,6 @@
                     ctx.fillStyle = '#666';
                     ctx.font = '10px Titillium Web';
                     ctx.textAlign = 'center';
-                    // ✅ labels com números reais das voltas
                     const _tv = stint.temposVoltas || [];
                     const _iniLbl = _tv.length > 0 ? String(_tv[0]) : String(stint.volta_inicio || 1);
                     const _fimLbl = _tv.length > 0 ? String(_tv[_tv.length - 1]) : String(tempos.length);
@@ -1209,6 +1229,7 @@
                 const pvFim = pv.length > 0 ? (Number(pv[pv.length - 1].desgaste_medio) || 0) : 0;
 
                 const numLaps = stint.tempos?.length || 0;
+                const totalLaps = stint.total_voltas || numLaps;
 
                 const nivelDano = danoMax >= 67 ? 'vermelho' : danoMax >= 34 ? 'amarelo' : 'verde';
                 const corDano = nivelDano === 'vermelho' ? '#e10600'
@@ -1245,12 +1266,12 @@
                             <div style={{ display:'flex', alignItems:'center', gap:'6px', flexWrap:'wrap' }}>
                                 <span className="avg">Avg: {formatTime(stint.avgTime)}</span>
 
-                                {numLaps >= 1 && numLaps <= 3 && (
+                                {totalLaps >= 1 && totalLaps <= 3 && (
                                     <span
                                         className="short-stint-badge-inline"
-                                        title={numLaps === 1 ? 'Stint de apenas 1 volta' : `Stint curto (${numLaps} voltas)`}
+                                        title={totalLaps === 1 ? 'Stint de apenas 1 volta' : `Stint curto (${totalLaps} voltas)`}
                                     >
-                                        {numLaps === 1 ? '1 VOLTA' : `${numLaps} VOLTAS`}
+                                        {totalLaps === 1 ? '1 VOLTA' : `${totalLaps} VOLTAS`}
                                     </span>
                                 )}
                             </div>
@@ -1263,7 +1284,7 @@
                             </div>
 
                             <div className="extra">
-                                Laps: {stint.tempos?.length}
+                                Laps: {totalLaps}
                                 {stint.volta_inicio != null && stint.volta_fim != null && (
                                     <span style={{color:'#8a8db0',fontWeight:600,marginLeft:'4px'}}>
                                         (V{stint.volta_inicio}→V{stint.volta_fim})
@@ -1574,47 +1595,57 @@
                                             {shortName(p.nome)}
                                         </div>
 
-                                        <div className="timeline-bar">
-                                            {stints.map((s, i) => {
-                                                const ini = s.volta_inicio || 1;
-                                                const fim = s.volta_fim || ini;
-                                                const leftPct = ((ini - 1) / maxLap) * 100;
-                                                const widthPct = ((fim - ini + 1) / maxLap) * 100;
-                                                const code = getTyreCode(s.tipo_pneu);
-                                                const desgInfo = s.desgasteJogoPorVolta > 0
-                                                    ? ` · 🔥 ${s.desgasteJogoPorVolta.toFixed(2)}%/v`
-                                                    : '';
-                                                const shortLaps = (fim - ini + 1) <= 3;
+                                        <div className="timeline-bar-wrap">
+                                            <div className="timeline-bar">
+                                                {stints.map((s, i) => {
+                                                    const ini = s.volta_inicio || 1;
+                                                    const fim = s.volta_fim || ini;
+                                                    const leftPct = ((ini - 1) / maxLap) * 100;
+                                                    const widthPct = ((fim - ini + 1) / maxLap) * 100;
+                                                    const code = getTyreCode(s.tipo_pneu);
+                                                    const desgInfo = s.desgasteJogoPorVolta > 0
+                                                        ? ` · 🔥 ${s.desgasteJogoPorVolta.toFixed(2)}%/v`
+                                                        : '';
+                                                    const shortLaps = (fim - ini + 1) <= 3;
 
-                                                return (
-                                                    <div
-                                                        key={i}
-                                                        className={`timeline-stint ${code}`}
-                                                        style={{
-                                                            left: `${leftPct}%`,
-                                                            width: `${Math.max(widthPct, 2)}%`,
-                                                        }}
-                                                        title={`${s.tipo_pneu} · V${ini}-V${fim} (${s.total_voltas || fim - ini + 1} voltas)${shortLaps ? ' ⚠️ curto' : ''}${desgInfo}`}
-                                                    />
-                                                );
-                                            })}
+                                                    return (
+                                                        <div
+                                                            key={i}
+                                                            className={`timeline-stint ${code}`}
+                                                            style={{
+                                                                left: `${leftPct}%`,
+                                                                width: `${Math.max(widthPct, 2)}%`,
+                                                            }}
+                                                            title={`${s.tipo_pneu} · V${ini}-V${fim} (${s.total_voltas || fim - ini + 1} voltas)${shortLaps ? ' ⚠️ curto' : ''}${desgInfo}`}
+                                                        />
+                                                    );
+                                                })}
+
+                                                {pits.map((s, i) => {
+                                                    const lap = s.volta_inicio || 0;
+                                                    const leftPct = ((lap - 1) / maxLap) * 100;
+                                                    return (
+                                                        <div
+                                                            key={`pit-line-${i}`}
+                                                            className="timeline-pit"
+                                                            style={{ left: `${leftPct}%` }}
+                                                            title={`Pit Stop na Volta ${lap} (Trocou para ${s.tipo_pneu})`}
+                                                        />
+                                                    );
+                                                })}
+                                            </div>
 
                                             {pits.map((s, i) => {
                                                 const lap = s.volta_inicio || 0;
                                                 const leftPct = ((lap - 1) / maxLap) * 100;
                                                 return (
-                                                    <React.Fragment key={`pit-${i}`}>
-                                                        <div
-                                                            className="timeline-pit"
-                                                            style={{ left: `${leftPct}%` }}
-                                                        />
-                                                        <div
-                                                            className="timeline-pit-lap"
-                                                            style={{ left: `${leftPct}%` }}
-                                                        >
-                                                            {lap}
-                                                        </div>
-                                                    </React.Fragment>
+                                                    <div
+                                                        key={`pit-lbl-${i}`}
+                                                        className="timeline-pit-lap"
+                                                        style={{ left: `${leftPct}%` }}
+                                                    >
+                                                        V{lap}
+                                                    </div>
                                                 );
                                             })}
                                         </div>
@@ -2147,12 +2178,10 @@
             const pv1 = stint1?.pvPorVolta || [];
             const pv2 = stint2?.pvPorVolta || [];
             
-            // Dados de Tempo 1 e 2
-            const t1 = stint1?.tempos || [];
-            const t2 = stint2?.tempos || [];
+            const comp1 = stint1?.tipo_pneu || '?';
+            const comp2 = stint2?.tipo_pneu || '?';
 
-            // Número máximo de voltas para o eixo X
-            const maxLaps = Math.max(t1.length, t2.length, pv1.length, pv2.length, 1);
+            const maxLaps = Math.max(pv1.length, pv2.length, 1);
 
             useEffect(() => {
                 if (!canvasRef.current) return;
@@ -2169,7 +2198,7 @@
                 const height = rect.height;
 
                 // Configurações do gráfico
-                const padding = { top: 40, right: 40, bottom: 30, left: 50 };
+                const padding = { top: 40, right: 50, bottom: 30, left: 40 };
                 const chartW = width - padding.left - padding.right;
                 const chartH = height - padding.top - padding.bottom;
 
@@ -2208,20 +2237,37 @@
                 ctx.fillStyle = '#fff';
                 ctx.font = 'bold 14px Titillium Web';
                 ctx.textAlign = 'left';
-                ctx.fillText('VIDA ÚTIL DOS PNEUS (SOBREPOSIÇÃO)', padding.left, 20);
+                ctx.fillText('DESGASTE DOS PNEUS (SOBREPOSIÇÃO)', padding.left, 20);
 
-                // Função para desenhar linha
-                const drawLine = (data, getY, color, dash, label, isWear) => {
+                const wearY = (wearPct) => padding.top + ((100 - wearPct) / 100) * chartH;
+
+                const drawWear = (data, color, fillColor, isDashed) => {
                     if (data.length < 2) return;
+                    
+                    // Preenchimento (Área)
+                    ctx.beginPath();
+                    data.forEach((val, i) => {
+                        const x = padding.left + (i / Math.max(maxLaps - 1, 1)) * chartW;
+                        const y = wearY(val);
+                        if (i === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                    });
+                    ctx.lineTo(padding.left + chartW, padding.top + chartH);
+                    ctx.lineTo(padding.left, padding.top + chartH);
+                    ctx.closePath();
+                    ctx.fillStyle = fillColor;
+                    ctx.fill();
+
+                    // Linha
                     ctx.beginPath();
                     ctx.strokeStyle = color;
                     ctx.lineWidth = 2.5;
-                    ctx.setLineDash(dash);
+                    ctx.setLineDash(isDashed ? [5, 5] : []);
                     
                     const pts = [];
                     data.forEach((val, i) => {
-                        const x = padding.left + (i / Math.max(data.length - 1, 1)) * chartW;
-                        const y = getY(val);
+                        const x = padding.left + (i / Math.max(maxLaps - 1, 1)) * chartW;
+                        const y = wearY(val);
                         if (i === 0) ctx.moveTo(x, y);
                         else ctx.lineTo(x, y);
                         pts.push({ x, y, val, index: i });
@@ -2229,7 +2275,7 @@
                     ctx.stroke();
                     ctx.setLineDash([]);
 
-                    // Desenhar pontos para hover
+                    // Pontos
                     pts.forEach(p => {
                         ctx.beginPath();
                         ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
@@ -2239,64 +2285,15 @@
                         ctx.lineWidth = 1;
                         ctx.stroke();
                         
-                        pointsRef.current.push({ ...p, color, label, isWear });
+                        pointsRef.current.push({ ...p, color });
                     });
                 };
 
-                // Escalas Y
-                const wearY = (wearPct) => padding.top + ((100 - wearPct) / 100) * chartH;
-                
-                const allTimes = [...t1, ...t2].filter(t => t > 0);
-                const minT = allTimes.length > 0 ? Math.min(...allTimes) - 0.5 : 0;
-                const maxT = allTimes.length > 0 ? Math.max(...allTimes) + 0.5 : 1;
-                const timeY = (t) => padding.top + ((maxT - t) / (maxT - minT)) * chartH;
-
-                // Desenhar Eixos de Tempo (Esquerda) - Opcional, mostrar min/max
-                ctx.fillStyle = '#4a9eff';
-                ctx.font = 'bold 10px Titillium Web';
-                ctx.textAlign = 'right';
-                ctx.fillText(`${minT.toFixed(1)}s`, padding.left - 5, padding.top + chartH);
-                ctx.fillText(`${maxT.toFixed(1)}s`, padding.left - 5, padding.top);
-
-                // Plotar Stint 1 (Pneu) - Vermelho Sólido
                 const wear1 = pv1.map(v => Number(v.desgaste_medio) || 0);
-                if (wear1.length > 0) {
-                    drawLine(wear1, wearY, '#ff2d2d', [], driver1Name, true);
-                } else {
-                    // Fallback se não tiver desgaste real, usa tempo como fallback visual
-                    drawLine(t1, timeY, '#ff2d2d', [], driver1Name, false);
-                }
-
-                // Plotar Stint 2 (Pneu) - Amarelo Tracejado
                 const wear2 = pv2.map(v => Number(v.desgaste_medio) || 0);
-                if (wear2.length > 0) {
-                    drawLine(wear2, wearY, '#ffd400', [5, 5], driver2Name, true);
-                } else {
-                    drawLine(t2, timeY, '#ffd400', [5, 5], driver2Name, false);
-                }
 
-                // Plotar Tempos (linhas mais finas e translúcidas para não poluir)
-                const drawTime = (data, color, dash, label) => {
-                    if (data.length < 2) return;
-                    ctx.beginPath();
-                    ctx.strokeStyle = color;
-                    ctx.lineWidth = 1.5;
-                    ctx.globalAlpha = 0.6;
-                    ctx.setLineDash(dash);
-                    data.forEach((val, i) => {
-                        const x = padding.left + (i / Math.max(data.length - 1, 1)) * chartW;
-                        const y = timeY(val);
-                        if (i === 0) ctx.moveTo(x, y);
-                        else ctx.lineTo(x, y);
-                    });
-                    ctx.stroke();
-                    ctx.globalAlpha = 1;
-                    ctx.setLineDash([]);
-                };
-
-                // Tempos: D1 Azul, D2 Branco
-                drawTime(t1, '#4a9eff', [], driver1Name);
-                drawTime(t2, '#ffffff', [3, 3], driver2Name);
+                drawWear(wear1, '#ff2d2d', 'rgba(255, 45, 45, 0.15)', false);
+                drawWear(wear2, '#ffd400', 'rgba(255, 212, 0, 0.1)', true);
 
                 // X-Axis Labels (Voltas)
                 ctx.fillStyle = '#8a8db0';
@@ -2304,7 +2301,7 @@
                 ctx.textAlign = 'center';
                 for (let i = 0; i < maxLaps; i++) {
                     const x = padding.left + (i / Math.max(maxLaps - 1, 1)) * chartW;
-                    ctx.fillText(`V${i + 1}`, x, height - 10);
+                    ctx.fillText(`${i + 1}`, x, height - 10);
                 }
 
                 // Legendas
@@ -2325,10 +2322,8 @@
                     ctx.fillText(text, x + 25, y + 1);
                 };
 
-                drawLegend(padding.left, 30, '#ff2d2d', [], `${driver1Name.split(' ').pop()} (Pneu)`);
-                drawLegend(padding.left + 150, 30, '#ffd400', [5, 5], `${driver2Name.split(' ').pop()} (Pneu)`);
-                drawLegend(padding.left + 300, 30, '#4a9eff', [], `${driver1Name.split(' ').pop()} (Tempo)`);
-                drawLegend(padding.left + 450, 30, '#ffffff', [3, 3], `${driver2Name.split(' ').pop()} (Tempo)`);
+                drawLegend(padding.left, 30, '#ff2d2d', [], `${driver1Name.split(' ').pop()} (${comp1})`);
+                drawLegend(padding.left + 180, 30, '#ffd400', [5, 5], `${driver2Name.split(' ').pop()} (${comp2})`);
 
             }, [stint1, stint2, driver1Name, driver2Name]);
 
@@ -2358,18 +2353,10 @@
                         lap: lapIdx + 1,
                         wear1: pv1[lapIdx] ? pv1[lapIdx].desgaste_medio : null,
                         wear2: pv2[lapIdx] ? pv2[lapIdx].desgaste_medio : null,
-                        time1: t1[lapIdx] ? t1[lapIdx] : null,
-                        time2: t2[lapIdx] ? t2[lapIdx] : null,
                     });
                 } else {
                     setHover(null);
                 }
-            };
-
-            const fmtTime = (s) => {
-                if (!s) return '--:--.---';
-                const m = Math.floor(s / 60);
-                return `${m}:${(s % 60).toFixed(3).padStart(6, '0')}`;
             };
 
             return (
@@ -2398,17 +2385,15 @@
                             boxShadow: '0 4px 12px rgba(0,0,0,0.5)'
                         }}>
                             <div style={{ fontWeight: 'bold', color: '#ffd400', marginBottom: '4px', fontSize: '12px' }}>
-                                Volta {hover.lap}
+                                Stint Lap {hover.lap}
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '15px' }}>
                                 <span style={{ color: '#ff2d2d', fontWeight: 'bold' }}>{driver1Name.split(' ').pop()}:</span>
                                 <span>{hover.wear1 !== null ? `Pneu ${hover.wear1.toFixed(0)}%` : 'Sem pneu'}</span>
-                                <span>{hover.time1 ? fmtTime(hover.time1) : '--:--.---'}</span>
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '15px', marginTop: '2px' }}>
                                 <span style={{ color: '#ffd400', fontWeight: 'bold' }}>{driver2Name.split(' ').pop()}:</span>
                                 <span>{hover.wear2 !== null ? `Pneu ${hover.wear2.toFixed(0)}%` : 'Sem pneu'}</span>
-                                <span>{hover.time2 ? fmtTime(hover.time2) : '--:--.---'}</span>
                             </div>
                         </div>
                     )}

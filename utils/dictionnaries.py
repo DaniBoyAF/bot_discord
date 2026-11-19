@@ -81,7 +81,8 @@ track_dictionary = { #(track name, highNumber=Small on canvas, x_offset, y_offse
     30:("Miami", 2,400,300),
     31:("Las Vegas", 4,400, 300),
     32:("Losail", 2.5,400,300),
-    41:("zandvoort R", 2, 400, 300),
+    41:("Zandvoort R", 2, 400, 300),
+    42:("Madrid", 2, 400, 300),
 }
 
 

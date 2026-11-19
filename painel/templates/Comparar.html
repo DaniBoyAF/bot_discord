@@ -66,6 +66,21 @@
   }
   .ti-logo span { color: var(--muted); font-weight: 400; }
   .ti-track { margin-left: auto; font-size: 13px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; }
+  
+  .btn-voltar {
+    text-decoration: none;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border2);
+    padding: 8px 16px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    transition: all .2s;
+  }
+  .btn-voltar:hover { background: var(--border); }
 
   .tab-bar { display: flex; gap: 4px; margin-bottom: 16px; }
   .tab-btn {
@@ -82,7 +97,6 @@
     box-shadow: 0 0 16px rgba(0,200,255,0.3);
   }
 
-  .sess-select-row { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; }
   select {
     background: var(--panel); color: var(--text);
     border: 1px solid var(--border2); border-radius: 4px;
@@ -91,7 +105,6 @@
     min-width: 200px;
   }
   select:focus { border-color: var(--cyan); }
-  .sess-label { color: var(--label); font-weight: 600; letter-spacing: 1px; text-transform: uppercase; font-size: 12px; }
 
   .driver-row { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
   .driver-pill {
@@ -316,53 +329,124 @@ const fmt = (t) => {
   return `${m}:${s.toFixed(3).padStart(6,'0')}`;
 };
 const fmtS = (s) => (!s || s === 0) ? '---.---' : s.toFixed(3);
+const fmtRitmo = (v) => {
+  if (!Number.isFinite(v) || v <= 0) return '—';
+  if (v < 60) return `${v.toFixed(3)}s`;
+  const m = Math.floor(v / 60);
+  const s = v - m * 60;
+  return `${m}:${s.toFixed(3).padStart(6, '0')}`;
+};
 const COLORS = ['#ff8c00','#00b4ff','#00e87a','#e10600','#ffc000','#c850c0','#00ffd5','#ff4081','#7c4dff','#64dd17','#ff6e40','#18ffff','#eeff41','#f50057','#00e5ff','#ffab40','#69f0ae','#ea80fc','#b2ff59','#ff80ab'];
 
-function transformDadosVoltas(raw) {
+function calcSetorLimpo(voltas, campo, voltasAfetadas = null) {
+  const validLaps = (voltas || []).filter(v => {
+    if (!v.t || v.t <= 0) return false;
+    if (!v.s1 && !v.s2 && !v.s3) return v.t > 30 && v.t < 300;
+    return v.s1 >= 10 && v.s2 >= 10 && v.s3 >= 10;
+  });
+
+  const semSC = validLaps.filter(v => !voltasAfetadas || !voltasAfetadas.has(v.n));
+  const base = semSC.length ? semSC : validLaps;
+
+  const raw = base.map(v => v[campo]).filter(v => v > 1 && v < 300);
+  if (!raw.length) return 0;
+
+  const ordenado = [...raw].sort((a,b)=>a-b);
+  const mediana = ordenado[Math.floor(ordenado.length/2)];
+  const limpo = raw.filter(v => v <= mediana * 1.10 && v >= mediana * 0.90);
+  const usar = limpo.length ? limpo : raw;
+  
+  return Math.round(usar.reduce((a,b)=>a+b,0) / usar.length * 1000) / 1000;
+}
+
+function transformDadosVoltas(raw, stintsData = { pilotos: [] }, voltasAfetadas = null) {
+  const stintsPorPiloto = {};
+  (stintsData.pilotos || []).forEach(p => {
+    stintsPorPiloto[p.nome] = p.stints || [];
+  });
+
   const pilotos = (raw.pilotos || []).map((p, idx) => {
-    const voltas = (p.voltas || [])
-      .filter(v => v.tempo_total && v.tempo_total > 10)
-      .map(v => ({
+    const stints = stintsPorPiloto[p.nome] || [];
+    const voltas = (p.voltas || []).map(v => {
+      let tyre = v.pneu || v.tyre || v.compound || '';
+      if (!tyre && stints.length > 0) {
+        const stint = stints.find(s => v.numero_volta >= s.volta_inicio && v.numero_volta <= s.volta_fim);
+        if (stint) tyre = stint.tipo_pneu;
+      }
+      return {
         n: v.numero_volta,
         t: v.tempo_total,
-        s1: (v.setor1 && v.setor1 > 0) ? v.setor1 : null,
-        s2: (v.setor2 && v.setor2 > 0) ? v.setor2 : null,
-        s3: (v.setor3 && v.setor3 > 0) ? v.setor3 : null,
-      }));
+        s1: v.setor1 || v.s1 || 0,
+        s2: v.setor2 || v.s2 || 0,
+        s3: v.setor3 || v.s3 || 0,
+        tyre: tyre,
+      };
+    });
 
-    const tempos = voltas.map(v => v.t).filter(Boolean);
-    const s1s = voltas.map(v => v.s1).filter(Boolean);
-    const s2s = voltas.map(v => v.s2).filter(Boolean);
-    const s3s = voltas.map(v => v.s3).filter(Boolean);
+    // ── Filtro base: descarta voltas sem tempo e voltas com setores inválidos ──
+    const validLaps = voltas.filter(lap => {
+      if (!lap.t || lap.t <= 0) return false;
+      if (!lap.s1 && !lap.s2 && !lap.s3) {
+        return lap.t > 30 && lap.t < 300;
+      }
+      return lap.s1 >= 10 && lap.s2 >= 10 && lap.s3 >= 10;
+    });
 
-    const melhor = tempos.length ? Math.min(...tempos) : 0;
-    const media = tempos.length ? tempos.reduce((a,b) => a+b, 0) / tempos.length : 0;
+    // ── Melhor volta: Math.min sobre todas as válidas (outlier rápido conta) ──
+    const temposValidos = validLaps.map(v => v.t).filter(Boolean);
+    const melhor = temposValidos.length ? Math.min(...temposValidos) : 0;
 
-    const limpo = media ? tempos.filter(t => t < media * 1.08) : tempos;
-    const mediaLimpa = limpo.length ? limpo.reduce((a,b) => a+b, 0) / limpo.length : media;
+    // ✅ FIX 1: mediana bruta para detectar in-lap / out-lap
+    const temposBrutos = validLaps.map(v => v.t).filter(t => t > 10);
+    const medianaBruta = temposBrutos.length
+      ? [...temposBrutos].sort((a, b) => a - b)[Math.floor(temposBrutos.length / 2)]
+      : 0;
 
-    let consistencia = 0;
-    if (limpo.length > 1 && mediaLimpa > 0) {
-      const dp = Math.sqrt(limpo.reduce((s, t) => s + (t - mediaLimpa) ** 2, 0) / limpo.length);
-      consistencia = Math.max(0, Math.round((100 - (dp / mediaLimpa * 100)) * 10) / 10);
+    // ✅ FIX 2: base "limpa" de verdade — tira SC/VSC/bandeira e in/out-lap
+    const voltasParaMedia = validLaps.filter(v => {
+      if (voltasAfetadas && voltasAfetadas.has(v.n)) return false;     // SC / VSC / bandeira
+      if (medianaBruta && v.t > medianaBruta * 1.08) return false;     // in-lap / out-lap / erro
+      return true;
+    });
+
+    // ✅ FIX 3: média limpa sobre a base filtrada
+    let mediaLimpa = 0;
+    if (voltasParaMedia.length > 0) {
+      mediaLimpa = voltasParaMedia.reduce((a, b) => a + b.t, 0) / voltasParaMedia.length;
     }
 
+    // ✅ FIX 4: consistência e degradação também em cima da base limpa
+    const limpo = voltasParaMedia.map(v => v.t);
+
+    const best = (arr) => arr.length ? Math.round(Math.min(...arr) * 1000) / 1000 : 0;
+
+    // ── Consistência ──
+    let consistencia = 0;
+    if (limpo.length > 1 && mediaLimpa > 0) {
+      const n = limpo.length;
+      const variance = limpo.reduce((sum, t) => sum + (t - mediaLimpa) ** 2, 0) / (n - 1);
+      const dp = Math.sqrt(variance);
+      consistencia = Math.max(0, Math.min(100, 100 - (dp / mediaLimpa * 100)));
+      consistencia = Math.round(consistencia * 10) / 10;
+    }
+
+    // ── Degradação ──
     let degradacao = 0;
     if (limpo.length >= 3) {
       const n = limpo.length;
       const xm = (n - 1) / 2;
-      const ym = limpo.reduce((a,b) => a+b, 0) / n;
+      const ym = limpo.reduce((a, b) => a + b, 0) / n;
       let num = 0, den = 0;
-      for (let i = 0; i < n; i++) { num += (i - xm) * (limpo[i] - ym); den += (i - xm) ** 2; }
+      for (let i = 0; i < n; i++) {
+        num += (i - xm) * (limpo[i] - ym);
+        den += (i - xm) ** 2;
+      }
       degradacao = den ? Math.round((num / den) * 10000) / 10000 : 0;
     }
 
-    const avg = (arr) => arr.length ? Math.round(arr.reduce((a,b) => a+b, 0) / arr.length * 1000) / 1000 : 0;
-    const best = (arr) => arr.length ? Math.round(Math.min(...arr) * 1000) / 1000 : 0;
-
     return {
       id: idx,
-      nome: p.nome || `Piloto ${idx+1}`,
+      nome: p.nome || `Piloto ${idx + 1}`,
       numero: p.numero,
       posicao: p.posicao || idx + 1,
       melhor_volta: Math.round(melhor * 1000) / 1000,
@@ -370,13 +454,13 @@ function transformDadosVoltas(raw) {
       consistencia,
       degradacao,
       top_speed: 0,
-      avg_s1: avg(s1s),
-      avg_s2: avg(s2s),
-      avg_s3: avg(s3s),
-      best_s1: best(s1s),
-      best_s2: best(s2s),
-      best_s3: best(s3s),
-      total_voltas: tempos.length,
+      avg_s1: calcSetorLimpo(voltas, 's1', voltasAfetadas),
+      avg_s2: calcSetorLimpo(voltas, 's2', voltasAfetadas),
+      avg_s3: calcSetorLimpo(voltas, 's3', voltasAfetadas),
+      best_s1: best(voltas.map(v => v.s1).filter(Boolean)),
+      best_s2: best(voltas.map(v => v.s2).filter(Boolean)),
+      best_s3: best(voltas.map(v => v.s3).filter(Boolean)),
+      total_voltas: voltas.length,
       voltas,
     };
   }).filter(p => p.total_voltas > 0);
@@ -385,7 +469,6 @@ function transformDadosVoltas(raw) {
 }
 
 const App = () => {
-  const [sessions, setSessions]   = useState([]);
   const [sessId,   setSessId]     = useState(null);
   const [pilotos,  setPilotos]    = useState([]);
   const [sessao,   setSessao]     = useState({});
@@ -405,13 +488,19 @@ const App = () => {
   const [penalidadesData, setPenalidadesData] = useState([]);
 
   useEffect(() => {
-    fetch('/historico_sessoes')
-      .then(r => r.json())
-      .then(arr => {
-        const list = Array.isArray(arr) ? arr : (arr.sessoes || []);
-        setSessions(list);
-        if (list.length > 0) setSessId(list[0].id);
-      }).catch(console.error);
+    const urlParams = new URLSearchParams(window.location.search);
+    const idFromUrl = urlParams.get('sessao');
+    
+    if (idFromUrl) {
+      setSessId(Number(idFromUrl));
+    } else {
+      fetch('/historico_sessoes')
+        .then(r => r.json())
+        .then(arr => {
+          const list = Array.isArray(arr) ? arr : (arr.sessoes || []);
+          if (list.length > 0) setSessId(list[0].id);
+        }).catch(console.error);
+    }
   }, []);
 
   useEffect(() => {
@@ -431,8 +520,29 @@ const App = () => {
       fetch(`/api/bandeiras/${sessId}`).then(r => r.json()).catch(() => ({ bandeiras: [] })),
       fetch(`/api/clima_por_volta/${sessId}`).then(r => r.json()).catch(() => ({ periodos: [] })),
       fetch(`/api/penalidades/${sessId}`).then(r => r.json()).catch(() => []),
-    ]).then(([raw, pits, danos, danosPV, racePos, bandeiras, clima, penalidades]) => {
-      const transformed = transformDadosVoltas(raw);
+      fetch(`/dados_stints/${sessId}`).then(r => r.json()).catch(() => ({ pilotos: [] })),
+    ]).then(([raw, pits, danos, danosPV, racePos, bandeiras, clima, penalidades, stintsData]) => {
+      
+      const NORMAIS = new Set(['Verde', 'Nenhum', 'Azul']);
+      const afetadas = new Set();
+      const bandMap = {};
+      (bandeiras.bandeiras || []).forEach(b => {
+        if (NORMAIS.has(b.tipo)) return;
+        const ini = b.volta_inicio || 0;
+        const fim = b.volta_fim || ini;
+        const t = String(b.tipo || '').toUpperCase().trim();
+        let tipo = t;
+        if (t.includes('VIRTUAL') || t === 'VSC')      tipo = 'VSC';
+        else if (t.includes('SAFETY') || t === 'SC')   tipo = 'SC';
+        else if (t.includes('VERMELH'))                tipo = 'VERMELHA';
+        else if (t.includes('AMAREL'))                tipo = 'AMARELA';
+        for (let v = ini; v <= fim; v++){
+           afetadas.add(v);
+           bandMap[v] = tipo;
+        }
+      });
+
+      const transformed = transformDadosVoltas(raw, stintsData, afetadas);
       setPilotos(transformed);
       setSessao(raw.sessao || {});
       setDeltaLider(raw.sessao?.delta_lider ?? null);
@@ -470,28 +580,9 @@ const App = () => {
       setPosData(posMap);
       setLiderancaData(liderancaMap);
 
-      const NORMAIS = new Set(['Verde', 'Nenhum', 'Azul']);
-      const afetadas = new Set();
-      const bandMap = {};
-      (bandeiras.bandeiras || []).forEach(b => {
-        if (NORMAIS.has(b.tipo)) return;
-        const ini = b.volta_inicio || 0;
-        const fim = b.volta_fim || ini;
-        const t = String(b.tipo || '').toUpperCase().trim();
-        let tipo = t;
-        if (t.includes('VIRTUAL') || t === 'VSC')      tipo = 'VSC';
-        else if (t.includes('SAFETY') || t === 'SC')   tipo = 'SC';
-        else if (t.includes('VERMELH'))                tipo = 'VERMELHA';
-        else if (t.includes('AMAREL'))                tipo = 'AMARELA';
-        for (let v = ini; v <= fim; v++){
-           afetadas.add(v);
-           bandMap[v] = tipo;
-        }
-
-      });
       setVoltasAfetadas(afetadas);
       setBandeirasMap(bandMap);
-      setPeriodosChuva(clima?.periodos || []);
+      setPeriodosChuva(Array.isArray(clima) ? clima : (clima?.periodos || []));
       setPenalidadesData(Array.isArray(penalidades) ? penalidades : []);
 
       setLoading(false);
@@ -500,7 +591,6 @@ const App = () => {
 
   const ref  = pilotos[refIdx];
   const comp = pilotos[cmpIdx];
-  const sessInfo = sessions.find(s => s.id === sessId) || {};
 
   const handleDriverClick = (idx) => {
     if (idx === refIdx) return;
@@ -512,7 +602,8 @@ const App = () => {
     <div>
       <div className="ti-header">
         <div className="ti-logo">Telemetry <span>Insights</span></div>
-        <div className="ti-track">{sessInfo.nome_pista || '—'} · {sessInfo.tipo_sessao || '—'}</div>
+        <div className="ti-track">{sessao.nome_pista || '—'} · {sessao.tipo_sessao || '—'}</div>
+        <a href="/" className="btn-voltar">← Histórico</a>
       </div>
 
       <div className="tab-bar">
@@ -521,15 +612,6 @@ const App = () => {
         <button className={`tab-btn ${tab==='individual'?'active':''}`} onClick={()=>setTab('individual')}>Individual</button>
         <button className={`tab-btn ${tab==='delta'?'active':''}`} onClick={()=>setTab('delta')}>Delta Chart</button>
         <button className={`tab-btn ${tab==='performance'?'active':''}`} onClick={()=>setTab('performance')}>Performance</button>
-      </div>
-
-      <div className="sess-select-row">
-        <span className="sess-label">Sessão</span>
-        <select value={sessId||''} onChange={e=>setSessId(Number(e.target.value))}>
-          {sessions.map(s => (
-            <option key={s.id} value={s.id}>#{s.id} — {s.nome_pista || 'Sem pista'} ({s.tipo_sessao || '?'})</option>
-          ))}
-        </select>
       </div>
 
       {loading && <div className="loading"><div className="loading-spinner"></div><div className="loading-text">Carregando telemetria...</div></div>}
@@ -559,12 +641,12 @@ const App = () => {
           {tab === 'compare' && ref && comp && (
             <>
               <CompareView ref_={ref} comp={comp} />
-              <TrackMap trackName={sessInfo.nome_pista} ref_={ref} comp={comp} sessId={sessId} />
+              <TrackMap trackName={sessao.nome_pista} ref_={ref} comp={comp} sessId={sessId} />
             </>
           )}
           {tab === 'individual' && <IndividualView pilotos={pilotos} refIdx={refIdx} cmpIdx={cmpIdx} pitData={pitData} danoData={danoData} danoHist={danoHist} bandeirasMap={bandeirasMap} />}
           {tab === 'delta' && <DeltaChart pilotos={pilotos} refIdx={refIdx} cmpIdx={cmpIdx} voltasAfetadas={voltasAfetadas} />}
-          {tab === 'performance' && <PerformanceView pilotos={pilotos} tipoSessao={sessInfo.tipo_sessao} danoData={danoData} danoHist={danoHist} posData={posData} liderancaData={liderancaData} voltasAfetadas={voltasAfetadas} deltaLider={deltaLider} periodosChuva={periodosChuva} penalidadesData={penalidadesData} />}
+          {tab === 'performance' && <PerformanceView pilotos={pilotos} tipoSessao={sessao.tipo_sessao} danoData={danoData} danoHist={danoHist} posData={posData} liderancaData={liderancaData} voltasAfetadas={voltasAfetadas} deltaLider={deltaLider} periodosChuva={periodosChuva} penalidadesData={penalidadesData} />}
         </>
       )}
     </div>
@@ -575,7 +657,6 @@ const normalizeTrackKey = (t) =>
   String(t || '').toUpperCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^A-Z0-9]/g, '');
-
 const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
   const [segs, setSegs]   = useState(null);
   const [erro, setErro]   = useState(false);
@@ -584,6 +665,9 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
   const [ersDriver, setErsDriver] = useState('ref');
   const [ersData, setErsData] = useState(null);
   const [ersLoading, setErsLoading] = useState(false);
+  
+  const [voltasErs, setVoltasErs] = useState([]);
+  const [voltaSelecionada, setVoltaSelecionada] = useState(null);
 
   useEffect(() => {
     if (!trackName) { setSegs([]); return; }
@@ -648,15 +732,38 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
 
   useEffect(() => {
     if (modoMapa !== 'bateria' || !sessId) return;
-    setErsLoading(true);
-    setErsData(null);
     const driver = ersDriver === 'ref' ? ref_ : comp;
-    const lap = ersDriver === 'ref' ? lapRef : lapComp;
-    if (!driver || !lap) {
-      setErsLoading(false);
+    if (!driver) return;
+
+    fetch(`/api/ers_voltas/${sessId}/${encodeURIComponent(driver.nome)}`)
+      .then(r => r.json())
+      .then(j => {
+        if (j && j.voltas && j.voltas.length > 0) {
+          setVoltasErs(j.voltas);
+          const bestLap = ersDriver === 'ref' ? lapRef : lapComp;
+          if (j.voltas.includes(bestLap)) {
+            setVoltaSelecionada(bestLap);
+          } else {
+            setVoltaSelecionada(j.voltas[0]);
+          }
+        } else {
+          setVoltasErs([]);
+          setVoltaSelecionada(null);
+        }
+      })
+      .catch(() => setVoltasErs([]));
+  }, [modoMapa, ersDriver, sessId, ref_, comp, lapRef, lapComp]);
+
+  useEffect(() => {
+    if (modoMapa !== 'bateria' || !sessId || !voltaSelecionada) {
+      setErsData(null);
       return;
     }
-    fetch(`/api/ers_volta/${sessId}/${encodeURIComponent(driver.nome)}/${lap}`)
+    const driver = ersDriver === 'ref' ? ref_ : comp;
+    if (!driver) return;
+
+    setErsLoading(true);
+    fetch(`/api/ers_volta/${sessId}/${encodeURIComponent(driver.nome)}/${voltaSelecionada}`)
       .then(r => r.json())
       .then(j => {
         setErsData(j);
@@ -666,7 +773,7 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
         setErsData(null);
         setErsLoading(false);
       });
-  }, [modoMapa, ersDriver, sessId, ref_, comp, lapRef, lapComp]);
+  }, [modoMapa, ersDriver, sessId, ref_, comp, voltaSelecionada]);
 
   if (segs === null) {
     return (
@@ -701,8 +808,6 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
   const offY  = (H - spanZ * scale) / 2 - bounds.minZ * scale;
   const toSVG = (x, z) => [x * scale + offX, z * scale + offY];
 
-  const todosPontos = maiorSegmento;
-  const N = todosPontos.length;
   const temComp = ref_ && comp;
 
   const ds1 = (ref_?.avg_s1 && comp?.avg_s1) ? comp.avg_s1 - ref_.avg_s1 : null;
@@ -711,19 +816,73 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
 
   const corSetor = (d) => {
     if (d === null)   return '#ff6b00';
-    if (d >  0.005)   return '#0090d0';
-    if (d < -0.005)   return '#e10600';
+    if (d >  0.005)   return '#e10600'; // Ref ganhou (Vermelho)
+    if (d < -0.005)   return '#0090d0'; // Comp ganhou (Azul)
     return '#ff6b00';
   };
 
-  const idx1 = Math.floor(N / 3);
-  const idx2 = Math.floor((2 * N) / 3);
+  // ✅ FIX DEFINITIVO: Encontra o maior bloco contínuo de pontos sem "pulos" (teleportes)
+  let melhorBloco = [];
+  let blocoAtual = [];
+  if (maiorSegmento && maiorSegmento.length > 0) {
+    blocoAtual.push(maiorSegmento[0]);
+    for (let i = 1; i < maiorSegmento.length; i++) {
+      const dx = maiorSegmento[i].x - maiorSegmento[i-1].x;
+      const dz = maiorSegmento[i].z - maiorSegmento[i-1].z;
+      const d = Math.sqrt(dx*dx + dz*dz);
+      
+      // Se houver um salto de mais de 10 metros (entrada/saída de box), corta a linha
+      if (d > 10) { 
+        if (blocoAtual.length > melhorBloco.length) {
+          melhorBloco = [...blocoAtual];
+        }
+        blocoAtual = [maiorSegmento[i]];
+      } else {
+        blocoAtual.push(maiorSegmento[i]);
+      }
+    }
+    if (blocoAtual.length > melhorBloco.length) {
+      melhorBloco = [...blocoAtual];
+    }
+  }
+  
+  const base = melhorBloco.length > 50 ? melhorBloco : maiorSegmento;
+
+  // Pega só UMA volta: corta quando o traçado volta perto do ponto inicial
+  const larg = Math.max(spanX, spanZ);
+  let andou = 0;
+  let fim = base.length;
+  for (let i = 1; i < base.length; i++) {
+    andou += Math.hypot(base[i].x - base[i-1].x, base[i].z - base[i-1].z);
+    const voltaAoInicio = Math.hypot(base[i].x - base[0].x, base[i].z - base[0].z);
+    if (andou > larg * 1.5 && voltaAoInicio < larg * 0.03) { fim = i + 1; break; }
+  }
+  const todosPontos = base.slice(0, fim);
+  const N = todosPontos.length;
+
+  // Setores pela DISTÂNCIA percorrida
+  const dist = [0];
+  for (let i = 1; i < N; i++) {
+    dist.push(dist[i-1] + Math.hypot(
+      todosPontos[i].x - todosPontos[i-1].x,
+      todosPontos[i].z - todosPontos[i-1].z
+    ));
+  }
+  const total = dist[N - 1];
+  let idx1 = dist.findIndex(d => d >= total / 3);
+  let idx2 = dist.findIndex(d => d >= (2 * total) / 3);
+  if (idx1 < 0) idx1 = Math.floor(N / 3);
+  if (idx2 < 0) idx2 = Math.floor((2 * N) / 3);
+
   const partes = [
-    { id: 'S1', pontos: todosPontos.slice(0,    idx1), delta: ds1, refTime: ref_?.avg_s1, compTime: comp?.avg_s1 },
-    { id: 'S2', pontos: todosPontos.slice(idx1, idx2), delta: ds2, refTime: ref_?.avg_s2, compTime: comp?.avg_s2 },
-    { id: 'S3', pontos: todosPontos.slice(idx2),       delta: ds3, refTime: ref_?.avg_s3, compTime: comp?.avg_s3 },
+    { id: 'S1', pontos: todosPontos.slice(0, idx1 + 1),    delta: ds1, refTime: ref_?.avg_s1, compTime: comp?.avg_s1 },
+    { id: 'S2', pontos: todosPontos.slice(idx1, idx2 + 1), delta: ds2, refTime: ref_?.avg_s2, compTime: comp?.avg_s2 },
+    { id: 'S3', pontos: todosPontos.slice(idx2),           delta: ds3, refTime: ref_?.avg_s3, compTime: comp?.avg_s3 },
   ];
 
+  const ordemDesenho = [partes[0], partes[2], partes[1]];
+
+  // Função pathOf simplificada, já que os pontos estão limpos sem saltos
   const pathOf = (pontos) =>
     pontos.length < 2 ? '' :
     pontos.map((p, i) => {
@@ -809,24 +968,24 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
                 d={pathGeral}
                 fill="none"
                 stroke="rgba(255,255,255,0.18)"
-                strokeWidth="26"
+                strokeWidth="20"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
             )}
 
-            {modoMapa === 'setores' && partes.map((parte, i) => {
+            {modoMapa === 'setores' && ordemDesenho.map((parte) => {
               const d = pathOf(parte.pontos);
               if (!d) return null;
               const cor = temComp ? corSetor(parte.delta) : '#ff6b00';
               return (
                 <path
-                  key={`linha-${i}`}
+                  key={`linha-${parte.id}`}
                   d={d}
                   fill="none"
                   stroke={cor}
-                  strokeWidth="5"
-                  strokeLinecap="round"
+                  strokeWidth="16"
+                  strokeLinecap="butt"
                   strokeLinejoin="round"
                 />
               );
@@ -899,8 +1058,8 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
                         <span style={{ fontFamily: 'Orbitron, monospace', fontSize: '13px', fontWeight: 900, color: cor }}>{deltaTxt}</span>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--muted)', fontFamily: 'Orbitron, monospace' }}>
-                        <span style={{color:'#0090d0'}}>{fmt3(parte.refTime)}</span>
-                        <span style={{color:'#e10600'}}>{fmt3(parte.compTime)}</span>
+                        <span style={{color:'#e10600'}}>{fmt3(parte.refTime)}</span>
+                        <span style={{color:'#0090d0'}}>{fmt3(parte.compTime)}</span>
                       </div>
                       <div style={{ fontSize: '10px', color: cor, fontWeight: 800, textAlign: 'center', paddingTop: '3px', borderTop: '1px dashed rgba(255,255,255,0.06)', letterSpacing: '.3px' }}>
                         {vencedor === '—' ? '—' : `${vencedor} ganhou`}
@@ -911,11 +1070,11 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
 
                 <div style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '10px', color: 'var(--muted)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ display:'inline-block', width: 8, height: 8, background: '#0090d0', borderRadius: 2 }}/>
+                    <span style={{ display:'inline-block', width: 8, height: 8, background: '#e10600', borderRadius: 2 }}/>
                     {ref_?.nome}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ display:'inline-block', width: 8, height: 8, background: '#e10600', borderRadius: 2 }}/>
+                    <span style={{ display:'inline-block', width: 8, height: 8, background: '#0090d0', borderRadius: 2 }}/>
                     {comp?.nome}
                   </div>
                 </div>
@@ -932,28 +1091,50 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
 
                 {ersLoading ? (
                   <div style={{ color: 'var(--muted)', fontSize: '11px', textAlign: 'center' }}>Carregando...</div>
-                ) : !ersData || !ersData.samples || ersData.samples.length === 0 ? (
+                ) : voltasErs.length === 0 ? (
                   <div style={{ color: 'var(--muted)', fontSize: '11px', textAlign: 'center', lineHeight: 1.4 }}>
-                    Sem dados ERS para esta volta.
+                    Sem dados ERS gravados para este piloto.
                   </div>
                 ) : (
                   <>
-                    <div style={{ fontSize: '11px', color: 'var(--text)', marginBottom: '4px' }}>
-                      Volta: <strong>{ersDriver === 'ref' ? lapRef : lapComp}</strong>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                      <div style={{ fontSize: '11px', color: 'var(--text)' }}>Volta:</div>
+                      <select 
+                        value={voltaSelecionada || ''} 
+                        onChange={(e) => setVoltaSelecionada(Number(e.target.value))}
+                        style={{
+                          background: '#0a0c18', color: 'var(--cyan)', border: '1px solid var(--border)',
+                          padding: '3px 6px', fontSize: '11px', borderRadius: '4px', outline: 'none',
+                          cursor: 'pointer', fontWeight: 700, fontFamily: 'Orbitron, monospace'
+                        }}
+                      >
+                        {voltasErs.map(v => (
+                          <option key={v} value={v}>V{v}</option>
+                        ))}
+                      </select>
                     </div>
-                    <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Média: <span style={{color:'var(--text)'}}>{ersData.metricas.avg_ers}%</span></div>
-                    <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Deploy: <span style={{color:'#e10600'}}>{ersData.metricas.deploy_s}s</span></div>
-                    <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Recuperação: <span style={{color:'#00e87a'}}>{ersData.metricas.harvest_s}s</span></div>
                     
-                    <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--border)' }}>
-                      <div style={{ fontSize: '10px', color: 'var(--muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '1px' }}>Tempo por Modo</div>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', fontSize: '10px', fontFamily: 'Orbitron, monospace' }}>
-                        <div style={{ color: ERS_CORES[0] }}>Azul: {ersData.metricas.mode_s['0']}s</div>
-                        <div style={{ color: ERS_CORES[1] }}>Amar: {ersData.metricas.mode_s['1']}s</div>
-                        <div style={{ color: ERS_CORES[2] }}>Lara: {ersData.metricas.mode_s['2']}s</div>
-                        <div style={{ color: ERS_CORES[3] }}>Verm: {ersData.metricas.mode_s['3']}s</div>
+                    {ersData && ersData.metricas ? (
+                      <>
+                        <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Média: <span style={{color:'var(--text)'}}>{ersData.metricas.avg_ers}%</span></div>
+                        <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Deploy: <span style={{color:'#e10600'}}>{ersData.metricas.deploy_s}s</span></div>
+                        <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Recuperação: <span style={{color:'#00e87a'}}>{ersData.metricas.harvest_s}s</span></div>
+                        
+                        <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--border)' }}>
+                          <div style={{ fontSize: '10px', color: 'var(--muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '1px' }}>Tempo por Modo</div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', fontSize: '10px', fontFamily: 'Orbitron, monospace' }}>
+                            <div style={{ color: ERS_CORES[0] }}>Azul: {ersData.metricas.mode_s['0']}s</div>
+                            <div style={{ color: ERS_CORES[1] }}>Amar: {ersData.metricas.mode_s['1']}s</div>
+                            <div style={{ color: ERS_CORES[2] }}>Lara: {ersData.metricas.mode_s['2']}s</div>
+                            <div style={{ color: ERS_CORES[3] }}>Verm: {ersData.metricas.mode_s['3']}s</div>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <div style={{ color: 'var(--muted)', fontSize: '11px', textAlign: 'center', marginTop: '10px' }}>
+                        Nenhum dado detalhado para esta volta.
                       </div>
-                    </div>
+                    )}
 
                     <div style={{ display: 'flex', gap: '8px', marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border)' }}>
                       <button
@@ -998,7 +1179,6 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
     </div>
   );
 };
-
 const LapChart = ({ pilotos }) => {
   const canvasRef = useRef(null);
   const [selected, setSelected] = useState(() => pilotos.slice(0, 2).map(p => p.nome));
@@ -1256,10 +1436,29 @@ const CompareView = ({ ref_, comp }) => {
     return Math.round(((val - worst) / (best - worst)) * 100);
   };
 
+  // Média Volta
   const paceMin = Math.min(ref_.media_volta||999, comp.media_volta||999);
   const paceMax = Math.max(ref_.media_volta||0,   comp.media_volta||0);
   const wRefPace = barW(ref_.media_volta, paceMin, paceMax);
   const wCmpPace = barW(comp.media_volta, paceMin, paceMax);
+
+  // Setor 1
+  const s1Min = Math.min(ref_.avg_s1||999, comp.avg_s1||999);
+  const s1Max = Math.max(ref_.avg_s1||0,   comp.avg_s1||0);
+  const wS1Ref = barW(ref_.avg_s1, s1Min, s1Max);
+  const wS1Comp = barW(comp.avg_s1, s1Min, s1Max);
+
+  // Setor 2
+  const s2Min = Math.min(ref_.avg_s2||999, comp.avg_s2||999);
+  const s2Max = Math.max(ref_.avg_s2||0,   comp.avg_s2||0);
+  const wS2Ref = barW(ref_.avg_s2, s2Min, s2Max);
+  const wS2Comp = barW(comp.avg_s2, s2Min, s2Max);
+
+  // Setor 3
+  const s3Min = Math.min(ref_.avg_s3||999, comp.avg_s3||999);
+  const s3Max = Math.max(ref_.avg_s3||0,   comp.avg_s3||0);
+  const wS3Ref = barW(ref_.avg_s3, s3Min, s3Max);
+  const wS3Comp = barW(comp.avg_s3, s3Min, s3Max);
 
   return (
     <div className="fade-in">
@@ -1282,9 +1481,9 @@ const CompareView = ({ ref_, comp }) => {
         </div>
         <div className="metric-card">
           <div className="metric-card-title">Avg Sector Times</div>
-          <MetricRow label="Setor 1" valA={ref_.avg_s1} valB={comp.avg_s1} wA={ref_.avg_s1>comp.avg_s1?60:100} wB={ref_.avg_s1>comp.avg_s1?100:60} fmt={v=>fmtS(v)+'s'} />
-          <MetricRow label="Setor 2" valA={ref_.avg_s2} valB={comp.avg_s2} wA={ref_.avg_s2>comp.avg_s2?60:100} wB={ref_.avg_s2>comp.avg_s2?100:60} fmt={v=>fmtS(v)+'s'} />
-          <MetricRow label="Setor 3" valA={ref_.avg_s3} valB={comp.avg_s3} wA={ref_.avg_s3>comp.avg_s3?60:100} wB={ref_.avg_s3>comp.avg_s3?100:60} fmt={v=>fmtS(v)+'s'} />
+          <MetricRow label="Setor 1" valA={ref_.avg_s1} valB={comp.avg_s1} wA={wS1Ref} wB={wS1Comp} fmt={v=>fmtS(v)+'s'} />
+          <MetricRow label="Setor 2" valA={ref_.avg_s2} valB={comp.avg_s2} wA={wS2Ref} wB={wS2Comp} fmt={v=>fmtS(v)+'s'} />
+          <MetricRow label="Setor 3" valA={ref_.avg_s3} valB={comp.avg_s3} wA={wS3Ref} wB={wS3Comp} fmt={v=>fmtS(v)+'s'} />
         </div>
         <div className="metric-card">
           <div className="metric-card-title">Race Metrics</div>
@@ -1720,25 +1919,14 @@ const DeltaChart = ({ pilotos, refIdx, cmpIdx, voltasAfetadas }) => {
     return base.substring(0, 3).toUpperCase();
   };
 
-  const calcMedia = (voltas, campo) => {
-    const semSC = (voltas || []).filter(v => !voltasAfetadas || !voltasAfetadas.has(v.n));
-    const base  = semSC.length ? semSC : (voltas || []);
-    const raw = base.map(v => v[campo]).filter(v => v && v > 1 && v < 300);
-    if (!raw.length) return null;
-    const ordenado = [...raw].sort((a, b) => a - b);
-    const mediana  = ordenado[Math.floor(ordenado.length / 2)];
-    const limpo = raw.filter(v => v <= mediana * 1.10 && v >= mediana * 0.90);
-    return limpo.length ? limpo.reduce((a, b) => a + b, 0) / limpo.length : null;
-  };
-
   const pilotosComMedia = useMemo(() => {
     return pilotos.map(p => ({
       ...p,
-      _avg_s1_filt: calcMedia(p.voltas, 's1'),
-      _avg_s2_filt: calcMedia(p.voltas, 's2'),
-      _avg_s3_filt: calcMedia(p.voltas, 's3'),
+      _avg_s1_filt: p.avg_s1,
+      _avg_s2_filt: p.avg_s2,
+      _avg_s3_filt: p.avg_s3,
     }));
-  }, [pilotos, voltasAfetadas]);
+  }, [pilotos]);
 
   const SECTORS = [
     { keyBest: 'best_s1', keyAvg: '_avg_s1_filt', label: 'Sector 1', sub: '',    color: '#0090d0' },
@@ -2044,14 +2232,9 @@ const DeltaChart = ({ pilotos, refIdx, cmpIdx, voltasAfetadas }) => {
 const PerformanceView = ({ pilotos, tipoSessao, danoData, danoHist, posData, liderancaData, voltasAfetadas, deltaLider, periodosChuva, penalidadesData = [] }) => {
   if (!pilotos.length) return <div style={{color:'var(--muted)',padding:'40px',textAlign:'center'}}>Sem dados</div>;
 
-  /* ═══════════════════════════════════════════════════════════════
-     PENALIDADES
-     - Aviso         → -0.1 pt cada
-     - Punição tempo → escala suave: 3s = -1 · 10s = -5 · cresce linear
-     - Drive-Through → -5 pts (sempre conta)
-     - Stop-Go       → -5 pts (sempre conta)
-     - Cumprida/Servida (exceto DT/SG) → não desconta
-     ═══════════════════════════════════════════════════════════════ */
+  const tipoLower = String(tipoSessao || '').trim().toLowerCase();
+  const isRace = tipoLower.includes('race') || tipoLower.includes('corrida') || tipoLower.includes('sprint');
+
   const calcPenalidades = (nome) => {
     const nomeLower = String(nome || '').toLowerCase().trim();
     const vazio = { total: 0, avisos: 0, tempo: 0, tempoPts: 0, drive: 0, stopgo: 0, ativos: 0 };
@@ -2078,11 +2261,9 @@ const PerformanceView = ({ pilotos, tipoSessao, danoData, danoHist, posData, lid
       const explicitamenteServida  = !explicitamenteUnserved &&
         /servid|cumprid|cleared|removid|concluid|limpo|served_ok|done/i.test(tipo);
 
-      // 🚗 Drive-Through e 🛑 Stop-Go: SEMPRE contam
       if (isDrive)  { total -= 5; drive  += 1; ativos += 1; return; }
       if (isStopGo) { total -= 5; stopgo += 1; ativos += 1; return; }
 
-      // Outros: se foi cumprida, não desconta
       if (explicitamenteServida) return;
 
       if (isWarning) {
@@ -2094,7 +2275,6 @@ const PerformanceView = ({ pilotos, tipoSessao, danoData, danoHist, posData, lid
 
       if (isTime && tempo > 0) {
         const seg = tempo > 100 ? tempo / 1000 : tempo;
-        // Escala suave: 3s → -1pt · 10s → -5pts · cresce linear daí pra frente
         const pts = seg <= 3 ? (seg / 3) : (1 + (seg - 3) * (4 / 7));
         total -= pts;
         tempoTotal += seg;
@@ -2115,6 +2295,25 @@ const PerformanceView = ({ pilotos, tipoSessao, danoData, danoHist, posData, lid
   };
 
   const calcMedia = (voltas, campo) => {
+    if (!voltas || !voltas.length) return null;
+
+    if (campo === 't') {
+      const validLaps = voltas.filter(lap => {
+        const tempo = lap.t;
+        if (!tempo || tempo <= 0) return false;
+        const s1 = lap.s1 || 0;
+        const s2 = lap.s2 || 0;
+        const s3 = lap.s3 || 0;
+        
+        if (s1 === 0 && s2 === 0 && s3 === 0) {
+          return tempo > 30 && tempo < 300;
+        }
+        return s1 >= 10 && s2 >= 10 && s3 >= 10;
+      });
+      if (!validLaps.length) return null;
+      return validLaps.reduce((a, b) => a + b.t, 0) / validLaps.length;
+    }
+    
     const semSC = (voltas||[]).filter(v => !voltasAfetadas || !voltasAfetadas.has(v.n));
     const base  = semSC.length ? semSC : (voltas || []);
     const raw = base.map(v=>v[campo]).filter(v=>v&&v>1&&v<300);
@@ -2135,23 +2334,25 @@ const PerformanceView = ({ pilotos, tipoSessao, danoData, danoHist, posData, lid
       melhorVolta: p.melhor_volta || null,
       consistencia: p.consistencia || 0,
       voltas: p.voltas || [],
-      s1:  calcMedia(p.voltas, 's1'),
-      s2:  calcMedia(p.voltas, 's2'),
-      s3:  calcMedia(p.voltas, 's3'),
-      tot: calcMedia(p.voltas, 't'),
+      s1:  p.avg_s1 || calcMedia(p.voltas, 's1'),
+      s2:  p.avg_s2 || calcMedia(p.voltas, 's2'),
+      s3:  p.avg_s3 || calcMedia(p.voltas, 's3'),
+      // ✅ FIX 1: Usa a media_volta limpa (sem SC, sem pit) calculada no transformDadosVoltas
+      tot: p.media_volta || calcMedia(p.voltas, 't'), 
       nVoltas: (p.voltas||[]).filter(v=>v.t&&v.t>30).length,
     };
   }).filter(p => p.tot !== null);
 
-  const isRace = String(tipoSessao || '').trim().toLowerCase() === 'race';
   const maxVoltasCorrida = Math.max(...pilotsDataBruto.map(p => p.nVoltas), 0);
+  
   const pilotsData = pilotsDataBruto
+    .filter(p => p.nVoltas >= maxVoltasCorrida * 0.90) 
     .sort((a,b) => (a.posicao||99)-(b.posicao||99))
     .map(p => ({
       ...p,
       lapsDown: isRace ? Math.max(0, maxVoltasCorrida - p.nVoltas) : 0,
     }));
-
+    
   if (!pilotsData.length) return (
     <div style={{color:'var(--muted)',padding:'40px',textAlign:'center'}}>
       Nenhum dado de volta disponível para esta sessão.
@@ -2338,9 +2539,9 @@ const PerformanceView = ({ pilotos, tipoSessao, danoData, danoHist, posData, lid
     return bonusSetor + (fezMelhorVolta ? 0.2 : 0);
   };
 
+  // ✅ FIX 2: A consistência agora retorna 0. O ritmo foca apenas em velocidade pura.
   const calcBonusConsistencia = (consistencia) => {
-    if (!Number.isFinite(consistencia) || consistencia <= 98) return 0;
-    return Math.min(0.3, (consistencia - 98) * 0.15);
+    return 0; 
   };
 
   const calcBonusGanhoVolta2 = (p) => {
@@ -2418,73 +2619,85 @@ const PerformanceView = ({ pilotos, tipoSessao, danoData, danoHist, posData, lid
     return Math.min(1.0, severidade * duracao * preservacao);
   };
 
-  const CHUVA_MIN_CONSISTENCIA = 75;
-
-  const calcConsistenciaChuva = (p) => {
-    if (!periodosChuva?.length) return null;
-    const lapsSet = new Set();
-    periodosChuva.forEach(per => {
-      for (let v = per.volta_inicio; v <= per.volta_fim; v++) lapsSet.add(v);
+  const calcRainPace = (p) => {
+    const rainLaps = (p.voltas || []).filter(v => {
+      const c = String(v.tyre || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      return (c.includes('WET') || c.includes('INTER') || c.includes('CHUVA') || c.includes('MOLH') || c === 'W' || c === 'I') && v.t > 30 && v.t < 300;
     });
-    const tempos = (p.voltas || [])
-      .filter(v => lapsSet.has(v.n) && v.t > 30)
-      .map(v => v.t);
-    if (tempos.length < 3) return null;
-    const media = tempos.reduce((a,b) => a+b, 0) / tempos.length;
-    const limpo = tempos.filter(t => t <= media * 1.10 && t >= media * 0.90);
-    const usar  = limpo.length >= 3 ? limpo : tempos;
-    const dp    = Math.sqrt(usar.reduce((s,t) => s + (t - media)**2, 0) / usar.length);
-    return Math.max(0, 100 - (dp / media * 100));
+
+    if (rainLaps.length < 3) return null;
+
+    const times = rainLaps.map(v => v.t).sort((a, b) => a - b);
+    const best = times[0];
+    const limpos = times.filter(t => t <= best * 1.15);
+    
+    return limpos.length > 0 ? limpos.reduce((a, b) => a + b, 0) / limpos.length : null;
   };
 
-  const titulosChuva = (() => {
-    if (!isRace || !periodosChuva?.length) return {};
+  const rainRanking = (() => {
+    if (!isRace) return {};
+
     const candidatos = pilotsData
-      .filter(p => {
-        if (!Number.isFinite(p.grid) || !Number.isFinite(p.posFinal)) return false;
-        if (p.posFinal > p.grid) return false;
-        return true;
-      })
       .map(p => {
-        const c = calcConsistenciaChuva(p);
-        if (c === null || c < CHUVA_MIN_CONSISTENCIA) return null;
-        return { nome: p.nome, consistencia: c };
+        const pace = calcRainPace(p);
+        return pace !== null ? { nome: p.nome, pace } : null;
       })
       .filter(Boolean)
-      .sort((a, b) => b.consistencia - a.consistencia);
+      .sort((a, b) => a.pace - b.pace);
 
     const mapa = {};
     candidatos.forEach((c, idx) => {
-      if (idx === 0)      mapa[c.nome] = { nivel: 'deus', consistencia: c.consistencia };
-      else if (idx === 1) mapa[c.nome] = { nivel: 'rei',  consistencia: c.consistencia };
-      else                mapa[c.nome] = { nivel: 'bom',  consistencia: c.consistencia };
+      if (idx === 0)      mapa[c.nome] = { nivel: 'deus', pace: c.pace };
+      else if (idx === 1) mapa[c.nome] = { nivel: 'rei',  pace: c.pace };
+      else if (idx <= 4)  mapa[c.nome] = { nivel: 'bom',  pace: c.pace };
     });
     return mapa;
   })();
 
   const calcBonusChuva = (p) => {
     const vazio = { total: 0, duracao: 0, titulo: 0, nivelTitulo: null,
-                    consistencia: null, lapsChuva: 0, lapsLeve: 0, lapsPesada: 0 };
-    if (!isRace || !periodosChuva?.length) return vazio;
+                    paceChuva: null, lapsChuva: 0, lapsLeve: 0, lapsPesada: 0 };
+    if (!isRace) return vazio;
 
-    let pontosDuracao = 0;
+    const lapsSet = new Set();
     let lapsLeve = 0, lapsPesada = 0;
-    for (const per of periodosChuva) {
-      const laps = Math.max(0, (per.volta_fim || 0) - (per.volta_inicio || 0) + 1);
+
+    for (const per of (periodosChuva || [])) {
+      const ini = per.volta_inicio || 0;
+      const fim = per.volta_fim || ini;
+      for (let v = ini; v <= fim; v++) lapsSet.add(v);
+
+      const laps = Math.max(0, fim - ini + 1);
       if (laps === 0) continue;
-      if (per.tipo === 'pesada') { lapsPesada += laps; pontosDuracao += Math.floor(laps / 10) * 1.5; }
-      else                       { lapsLeve   += laps; pontosDuracao += Math.floor(laps / 10) * 1.0; }
+      if (per.tipo === 'pesada') lapsPesada += laps;
+      else                       lapsLeve   += laps;
     }
+
+    const wetLapsDriver = (p.voltas || []).filter(v => {
+      const c = String(v.tyre || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      return (c.includes('WET') || c.includes('INTER') || c.includes('CHUVA') || c.includes('MOLH') || c === 'W' || c === 'I') && v.t > 30;
+    });
+
+    wetLapsDriver.forEach(v => {
+      if (!lapsSet.has(v.n)) {
+        lapsSet.add(v.n);
+        lapsLeve += 1;
+      }
+    });
+
+    const totalLaps = lapsSet.size;
+    let pontosDuracao = (Math.floor(lapsPesada / 10) * 1.5) + (Math.floor(lapsLeve / 10) * 1.0);
     pontosDuracao = Math.min(6.0, pontosDuracao);
 
     const pos      = p.posFinal || 99;
     const fatorPos = pos <= 3 ? 1.0 : pos <= 10 ? 0.7 : 0.4;
     const duracao  = pontosDuracao * fatorPos;
 
-    const t = titulosChuva[p.nome];
-    let titulo = 0, nivelTitulo = null, consistencia = null;
+    const t = rainRanking[p.nome];
+    let titulo = 0, nivelTitulo = null, paceChuva = null;
+    
     if (t) {
-      consistencia = Math.round(t.consistencia * 10) / 10;
+      paceChuva = t.pace; 
       if      (t.nivel === 'deus') { titulo = 5.0; nivelTitulo = 'deus'; }
       else if (t.nivel === 'rei')  { titulo = 3.5; nivelTitulo = 'rei';  }
       else if (t.nivel === 'bom')  { titulo = 2.0; nivelTitulo = 'bom';  }
@@ -2493,8 +2706,8 @@ const PerformanceView = ({ pilotos, tipoSessao, danoData, danoHist, posData, lid
     return {
       total: duracao + titulo,
       duracao, titulo, nivelTitulo,
-      consistencia,
-      lapsChuva: lapsLeve + lapsPesada,
+      paceChuva,
+      lapsChuva: totalLaps,
       lapsLeve, lapsPesada,
     };
   };
@@ -2831,15 +3044,15 @@ const PerformanceView = ({ pilotos, tipoSessao, danoData, danoHist, posData, lid
                     )}
                     {chuva.nivelTitulo === 'bom' && (
                       <FeitoBadge emoji="🌧️" label={`BOM NA CHUVA +${chuva.titulo.toFixed(1)}`} color="#4ea8ff"
-                        title={`Consistência na chuva: ${chuva.consistencia}% (≥75%) · ${chuva.lapsChuva} laps de chuva`}/>
+                        title={`Ritmo na chuva: ${chuva.paceChuva?.toFixed(3)}s · ${chuva.lapsChuva} laps de chuva`}/>
                     )}
                       {chuva.nivelTitulo === 'rei' && (
                          <FeitoBadge emoji="👑" label={`REI DA CHUVA +${chuva.titulo.toFixed(1)}`} color="#ffc000"
-                         title={`2º mais consistente do grid na chuva (${chuva.consistencia}%) · sem perder posições · ${chuva.lapsChuva} laps de chuva`}/>
+                         title={`2º melhor ritmo na chuva (${chuva.paceChuva?.toFixed(3)}s) · ${chuva.lapsChuva} laps`}/>
                      )}
                      {chuva.nivelTitulo === 'deus' && (
                        <FeitoBadge emoji="🌊" label={`DEUS DA CHUVA +${chuva.titulo.toFixed(1)}`} color="#00ffff"
-                         title={`Mais consistente do grid na chuva (${chuva.consistencia}%) · sem perder posições · ${chuva.lapsChuva} laps de chuva`}/>
+                         title={`Ritmo MAIS RÁPIDO na chuva (${chuva.paceChuva?.toFixed(3)}s) · ${chuva.lapsChuva} laps`}/>
                     )}
                     {chuva.duracao > 0 && (
                       <FeitoBadge emoji="⏱️" label={`CHUVA ${chuva.lapsChuva}L +${chuva.duracao.toFixed(1)}`} color="#00b4ff"
@@ -2881,7 +3094,7 @@ const PerformanceView = ({ pilotos, tipoSessao, danoData, danoHist, posData, lid
                         <div style={{display:'flex',gap:'6px',alignItems:'center'}}>
                           {rk && <RankBadge r={rk}/>}
                           {p[s.key] && <span style={{fontSize:'10px',color:'var(--muted)',fontFamily:'Orbitron,monospace'}}>
-                            {p[s.key].toFixed(3)}s
+                            {fmtRitmo(p[s.key])}
                           </span>}
                         </div>
                         {s.key === 'tot' && ritmoLiderNome && (
@@ -2937,7 +3150,7 @@ const PerformanceView = ({ pilotos, tipoSessao, danoData, danoHist, posData, lid
         <span>🎩 HAT-TRICK = Pole + Volta Mais Rápida + Vitória · +3</span>
         <span>🏆 GRAND CHELEM = Pole + Volta Mais Rápida + Vitória + liderança de ponta a ponta · +10</span>
         <span>🌧️ Chuva = duração (×1.5 pesada) × fator posição (P1-3=1.0 · P4-10=0.7 · P11+=0.4)</span>
-        <span>🌧️ Título chuva (por ranking, sem perder posições): #1 = Deus (+5.0) · #2 = Rei (+3.5) · resto ≥75% = Bom (+2.0)</span>
+        <span>🌧️ Título chuva: #1 = Deus (+5.0) · #2 = Rei (+3.5) · Top 5 = Bom (+2.0)</span>
         <span>⚠️ Aviso = -0.1 pt cada</span>
         <span>⏱️ Punição de tempo = 3s → -1 pt · 10s → -5 pts · cresce linear</span>
         <span>🚗 Drive-Through = -5 pts (sempre conta)</span>

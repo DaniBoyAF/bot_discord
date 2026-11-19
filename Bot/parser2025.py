@@ -2,6 +2,8 @@ import ctypes
 import socket
 import pprint
 
+from Bot.jogadores import JOGADORES
+
 pp = pprint.PrettyPrinter()
 
 
@@ -981,18 +983,26 @@ corrida_finalizada = False  # controle para não repetir
 
 def start_udp_listener():
     global corrida_finalizada
-    from Bot.jogadores import get_jogadores
+    from Bot.jogadores import get_jogadores,JOGADORES
     from dados.map_performance import atualizar_dados_motion
 
     listener = Listener()
-
+    last_session_uid = None
     while True:
         pacote = listener.get()
         if not pacote:
             continue
 
         header, body = pacote
-
+         # ── Reset ao detectar nova sessão ─────────────────────────
+        if header.m_session_uid != last_session_uid:
+            last_session_uid = header.m_session_uid
+            for p in JOGADORES:
+                p.grid_position   = 0
+                p.posicao_final   = 0
+                p.bestLapTime     = 0.0
+            corrida_finalizada = False
+        # ──────────────────────────────────────────────────────────
         if header.m_packet_id == 1:  # PacketSessionData
             SESSION.atualizar(body)
             atualizar_SessionData(body)  
@@ -1180,19 +1190,33 @@ def atualizar_vida_util(pacote_tyre_life):
 
 def atualizar_final_classification(pacote_final):
     from Bot.jogadores import JOGADORES
-    for idx, data in enumerate(pacote_final.m_classification_data):
-        piloto = JOGADORES[idx]
-        piloto.bestLapTime = data.m_best_lap_time_in_ms / 1000
-        pos_final = int(data.m_position)
-        if pos_final and pos_final > 0:
-            piloto.posicao_final = pos_final
-            piloto.position = pos_final
-        grid = int(data.m_grid_position)
-        if grid and grid > 0:
-            piloto.grid_position = grid
-        # F1 25: m_result_reason disponível
-        piloto.result_reason = getattr(data, "m_result_reason", 0)
 
+    num_cars = int(getattr(pacote_final, "m_num_cars", 0) or 0)
+    if num_cars <= 0:
+        num_cars = len(pacote_final.m_classification_data)
+
+    for idx, data in enumerate(pacote_final.m_classification_data):
+        if idx >= len(JOGADORES):
+            break
+        if idx >= num_cars:
+            break  # entradas acima de m_num_cars são lixo
+
+        piloto = JOGADORES[idx]
+
+        # Melhor volta da sessão
+        piloto.bestLapTime = data.m_best_lap_time_in_ms / 1000.0
+
+        # Posição final — m_position é 1-indexado (0 = inválido)
+        pos_final = int(data.m_position)
+        if pos_final > 0:
+            piloto.posicao_final = pos_final
+            piloto.position = pos_final   # aqui é a posição REAL de chegada
+
+        # NÃO tocar em grid_position aqui — quem manda é o LapData.
+        # O m_grid_position deste pacote pode vir inconsistente e,
+        # como o LapData tem guard, o valor errado ficaria travado.
+
+        piloto.result_reason = int(getattr(data, "m_result_reason", 0))
 
 def atualizar_lapdata(pacote_lap):
     print("Atualizando lapdata")

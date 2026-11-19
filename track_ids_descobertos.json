@@ -12,5 +12,26 @@
     "nome_dict": "austria",
     "comprimento": 4323,
     "bate_com_dict": true
+  },
+  "0": {
+    "id": 0,
+    "nome_jogo": "Melbourne",
+    "nome_dict": "melbourne",
+    "comprimento": 5276,
+    "bate_com_dict": true
+  },
+  "11": {
+    "id": 11,
+    "nome_jogo": "Monza",
+    "nome_dict": "monza",
+    "comprimento": 5798,
+    "bate_com_dict": true
+  },
+  "42": {
+    "id": 42,
+    "nome_jogo": "Unknown Track",
+    "nome_dict": "Madrid",
+    "comprimento": 5411,
+    "bate_com_dict": false
   }
 }

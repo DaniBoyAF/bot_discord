@@ -490,7 +490,7 @@ def get_track_name(track_id):
         23: "Texas Short", 24: "Suzuka Short", 25: "Hanoi",
         26: "Zandvoort", 27: "Imola", 28: "Portimão",
         29: "Jeddah", 30: "Miami", 31: "Las Vegas",
-        32: "Losail (Qatar)",41: "Zandvoort R"
+        32: "Losail (Qatar)",41: "Zandvoort R",42:"Madrid"
     }
     return tracks.get(track_id)
 

@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <title>Driver Ratings</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;700;900&display=swap');
         body { background: #0a0a0a; font-family: 'Titillium Web', sans-serif; color: white; min-height: 100vh;}
@@ -146,7 +147,7 @@
             return limpo.length ? limpo.reduce((a, b) => a + b, 0) / limpo.length : null;
         };
 
-        async function calcularRatings() {
+               async function calcularRatings() {
             const tempId = document.getElementById('sel-temp-rating').value;
             const container = document.getElementById('cards-container');
             const loading = document.getElementById('loading-msg');
@@ -178,189 +179,118 @@
                 totalCorridasTemporada = corridas.length;
                 if (totalCorridasTemporada === 0) { loading.classList.add('hidden'); empty.classList.remove('hidden'); return; }
 
-                // 1. COLETA DE DADOS
+                // 1. COLETA DE DADOS E CÁLCULO (Idêntico ao Comparar.html)
                 for (const corrida of corridas) {
-                    const [resVoltas, resPos, resPen, resBandeiras, resUltra] = await Promise.all([
-                        fetch(`/dados_voltas/${corrida.id}`).then(r => r.json()).catch(()=> ({pilotos:[]})),
-                        fetch(`/api/race_positions/${corrida.id}`).then(r => r.json()).catch(()=> ({pilotos:[]})),
-                        fetch(`/api/penalidades/${corrida.id}`).then(r => r.json()).catch(()=> []),
-                        fetch(`/api/bandeiras/${corrida.id}`).then(r => r.json()).catch(()=> ({bandeiras: []})),
-                        fetch(`/api/race_positions/${corrida.id}/ultrapassagens`).then(r => r.json()).catch(()=> [])
+                    const [rawVoltas, pits, danosCarro, danosPorVolta, racePos, bandeiras, clima, penalidades, stintsData] = await Promise.all([
+                        fetch(`/dados_voltas/${corrida.id}`).then(r => r.json()),
+                        fetch(`/api/pit_stops/${corrida.id}`).then(r => r.json()).catch(() => ({ pilotos: [] })),
+                        fetch(`/api/danos_carro/${corrida.id}`).then(r => r.json()).catch(() => ({ pilotos: [] })),
+                        fetch(`/api/danos_por_volta/${corrida.id}`).then(r => r.json()).catch(() => ({ pilotos: [] })),
+                        fetch(`/api/race_positions/${corrida.id}`).then(r => r.json()).catch(() => ({ pilotos: [] })),
+                        fetch(`/api/bandeiras/${corrida.id}`).then(r => r.json()).catch(() => ({ bandeiras: [] })),
+                        fetch(`/api/clima_por_volta/${corrida.id}`).then(r => r.json()).catch(() => ({ periodos: [] })),
+                        fetch(`/api/penalidades/${corrida.id}`).then(r => r.json()).catch(() => []),
+                        fetch(`/dados_stints/${corrida.id}`).then(r => r.json()).catch(() => ({ pilotos: [] })),
                     ]);
 
-                    // Monta o Set de voltas afetadas por SC/VSC (Lógica do Comparar.html)
+                    // Monta Set de voltas afetadas (Lógica do Comparar)
                     const NORMAIS = new Set(['Verde', 'Nenhum', 'Azul']);
                     const voltasAfetadas = new Set();
-                    (resBandeiras.bandeiras || []).forEach(b => {
+                    (bandeiras.bandeiras || []).forEach(b => {
                         if (NORMAIS.has(b.tipo)) return;
                         const ini = b.volta_inicio || 0;
                         const fim = b.volta_fim || ini;
                         for (let v = ini; v <= fim; v++) voltasAfetadas.add(v);
                     });
 
-                    let pilotosPresentes = new Set();
-                    
-                    // PAC, CON e POT
-                    (resVoltas.pilotos || []).forEach(p => {
-                        if (!initPiloto(p.nome)) return;
-                        
-                        let temVoltaValida = false;
-                        let temposPiloto = [];
+                    // Mapas auxiliares (Lógica do Comparar)
+                    const danoMap = {};
+                    (danosCarro.pilotos || []).forEach(p => { danoMap[p.nome] = p.danos || {}; });
 
-                        (p.voltas || []).forEach(v => {
-                            if (v.tempo_total > 10) {
-                                temVoltaValida = true;
-                                temposPiloto.push(v.tempo_total);
-                                
-                                // PAC: Só adiciona se a volta NÃO for afetada por SC/VSC
-                                if (!voltasAfetadas.has(v.numero_volta)) {
-                                    statsPilotos[p.nome].voltasSemSC.push(v.tempo_total);
-                                }
-                            }
-                        });
-
-                        if (temVoltaValida) {
-                            pilotosPresentes.add(p.nome);
-
-                            // POT: Pega a melhor volta da corrida e guarda
-                            if (temposPiloto.length > 1) {
-                                const melhorVoltaCorrida = Math.min(...temposPiloto);
-                                statsPilotos[p.nome].melhoresVoltas.push(melhorVoltaCorrida);
-                            }
-
-                            // CON: Cálculo idêntico ao Comparar.html (0 a 100 por corrida)
-                            if (temposPiloto.length > 1) {
-                                const media = temposPiloto.reduce((a, b) => a + b, 0) / temposPiloto.length;
-                                const limpo = temposPiloto.filter(t => t < media * 1.08);
-                                const mediaLimpa = limpo.length ? limpo.reduce((a, b) => a + b, 0) / limpo.length : media;
-                                
-                                if (limpo.length > 1 && mediaLimpa > 0) {
-                                    const dp = Math.sqrt(limpo.reduce((s, t) => s + (t - mediaLimpa) ** 2, 0) / limpo.length);
-                                    const consCorrida = Math.max(0, 100 - (dp / mediaLimpa * 100));
-                                    statsPilotos[p.nome].somaConsistencia += consCorrida;
-                                    statsPilotos[p.nome].corridasComConsistencia += 1;
-                                }
-                            }
-                        }
+                    const histMap = {};
+                    (danosPorVolta.pilotos || []).forEach(p => {
+                        histMap[p.nome] = {};
+                        (p.voltas || []).forEach(v => { histMap[p.nome][v.numero_volta] = v; });
                     });
 
-                    pilotosPresentes.forEach(nome => {
-                        statsPilotos[nome].corridasParticipadas += 1;
-                    });
-
-                    // RAC: Analise de Posições (Pior posição, Recuperação, etc)
-                    (resPos.pilotos || []).forEach(p => {
-                        if (!initPiloto(p.nome)) return;
-                        if (p.equipe) statsPilotos[p.nome].equipe = p.equipe;
-                        
+                    const posMap = {};
+                    const liderancaMap = {};
+                    (racePos.pilotos || []).forEach(p => {
+                        posMap[p.nome] = {
+                            grid:  p.grid_position || null,
+                            final: p.pos_final     || null,
+                            posicoes: p.posicoes || {},
+                        };
                         const posicoes = p.posicoes || {};
-                        const valoresPos = Object.values(posicoes).map(v => parseInt(v)).filter(v => v && v > 0);
-                        
-                        if (valoresPos.length > 0) {
-                            let grid = p.grid_position;
-                            if (!grid || grid <= 0) {
-                                grid = posicoes["0"] ? parseInt(posicoes["0"]) : (posicoes["1"] ? parseInt(posicoes["1"]) : null);
-                            }
-                            
-                            let final = p.pos_final;
-                            if (!final || final <= 0) {
-                                const voltasPos = Object.keys(posicoes).map(Number).filter(v => v > 0).sort((a,b)=>a-b);
-                                final = voltasPos.length > 0 ? parseInt(posicoes[voltasPos[voltasPos.length - 1]]) : null;
-                            }
-                            
-                            if (grid && final && grid > 0 && final > 0) {
-                                const piorPos = Math.max(...valoresPos);
-                                
-                                const ganhoLiquido = grid - final;
-                                const queda = piorPos - grid; // Se > 0, ele caiu
-                                const recuperacao = piorPos - final; // Se > 0, ele recuperou posições
-                                
-                                let ptsCorrida = ganhoLiquido * 1.0;
-                                
-                                // Bônus por resiliência: se caiu e recuperou
-                                if (queda > 0 && recuperacao > 0) {
-                                    ptsCorrida += Math.min(recuperacao, queda) * 0.5;
-                                }
-                                
-                                // Bônus por dominar a ponta (não perdeu posições no top 3)
-                                if (grid <= 3 && final <= 3 && queda <= 0) {
-                                    ptsCorrida += 1.0;
-                                }
-                                
-                                // Bônus por largada
-                                const posVolta1 = posicoes["1"] ? parseInt(posicoes["1"]) : null;
-                                if (posVolta1 && posVolta1 > 0) {
-                                    const ganhoLargada = grid - posVolta1;
-                                    if (ganhoLargada > 0) {
-                                        ptsCorrida += ganhoLargada * 1.0;
-                                    }
-                                }
-                                
-                                statsPilotos[p.nome].racScoreTotal += ptsCorrida;
-                            }
-                        }
+                        const voltasNums = Object.keys(posicoes).map(Number).filter(v => v > 0);
+                        liderancaMap[p.nome] = voltasNums.length > 0 && voltasNums.every(v => posicoes[v] === 1);
                     });
 
-                    // RAC: Ultrapassagens
-                    (resUltra || []).forEach(ev => {
-                        if (ev.ultrapassou_nome && initPiloto(ev.ultrapassou_nome)) {
-                            statsPilotos[ev.ultrapassou_nome].overtakesFeitas += 1;
-                        }
-                        if (ev.ultrapassado_nome && initPiloto(ev.ultrapassado_nome)) {
-                            statsPilotos[ev.ultrapassado_nome].overtakesLevadas += 1;
-                        }
-                    });
+                    const periodosChuvaData = Array.isArray(clima) ? clima : (clima?.periodos || []);
+                    const penalidadesData = Array.isArray(penalidades) ? penalidades : [];
+                    const deltaLider = rawVoltas.sessao?.delta_lider ?? null;
 
-                    // Punições
-                    (resPen || []).forEach(p => {
-                        if (!initPiloto(p.piloto_nome)) return;
-                        const tipo = String(p.tipo_str || '').toLowerCase();
-                        const tempo = Number(p.tempo || 0);
-                        let pts = 0;
-                        
-                        const isDrive = /drive|drive_?through|^dt$/i.test(tipo);
-                        const isStopGo = /stop[_\s]?go|stopgo|^sg$/i.test(tipo);
-                        const isWarning = /warn|avis|penalty_warn/i.test(tipo);
-                        
-                        const unserved = /unserv|nao[_\s-]?serv|nao[_\s-]?cumpr|pendente|pending/i.test(tipo);
-                        const served = !unserved && /servid|cumprid|cleared|removid|concluid|limpo|served_ok|done/i.test(tipo);
+                    // 1.1 Roda o transformDadosVoltas
+                    const pilotosTransformados = transformDadosVoltasJS(rawVoltas, stintsData, voltasAfetadas);
 
-                        if (isDrive) pts = 5;
-                        else if (isStopGo) pts = 5;
-                        else if (served) pts = 0; 
-                        else if (isWarning) pts = 0.1;
-                        else if (tempo > 0) {
-                            const seg = tempo > 100 ? tempo / 1000 : tempo;
-                            pts = seg <= 3 ? (seg / 3) : (1 + (seg - 3) * (4 / 7));
-                        }
-                        statsPilotos[p.piloto_nome].penalidadesTotal += pts;
+                    // 1.2 Roda o cálculo do PerformanceView
+                    const notasPerformance = calcularPerformanceViewJS(pilotosTransformados, corrida.tipo_sessao, danoMap, histMap, posMap, liderancaMap, voltasAfetadas, deltaLider, periodosChuvaData, penalidadesData);
+
+                    // Salva a nota e os stats para o ranking
+                    notasPerformance.forEach(np => {
+                        if (!initPiloto(np.nome)) return;
+                        
+                        if (np.equipe) statsPilotos[np.nome].equipe = np.equipe;
+                        statsPilotos[np.nome].corridasParticipadas += 1;
+                        
+                        // Guarda a nota da sessão (0 a 24)
+                        if (!statsPilotos[np.nome].sessionScores) statsPilotos[np.nome].sessionScores = [];
+                        statsPilotos[np.nome].sessionScores.push(np.scoreFinal);
+
+                        // Guarda os valores brutos para o Rankeamento (PAC, CON, POT, RAC)
+                        if (!statsPilotos[np.nome].voltasSemSC) statsPilotos[np.nome].voltasSemSC = [];
+                        statsPilotos[np.nome].voltasSemSC.push(np.tot); // Média limpa
+                        
+                        if (!statsPilotos[np.nome].melhoresVoltas) statsPilotos[np.nome].melhoresVoltas = [];
+                        statsPilotos[np.nome].melhoresVoltas.push(np.melhorVolta);
+
+                        if (!statsPilotos[np.nome].consistencias) statsPilotos[np.nome].consistencias = [];
+                        statsPilotos[np.nome].consistencias.push(np.consistencia);
+                        
+                        // RAC Score (Posições + Ultrapassagens)
+                        statsPilotos[np.nome].racScoreTotal += np.racScore;
+                        statsPilotos[np.nome].overtakesFeitas += np.overtakesFeitas;
+                        statsPilotos[np.nome].overtakesLevadas += np.overtakesLevadas;
                     });
                 }
 
-                // 2. CALCULAR MÉDIAS E RANKS
+                // 2. CALCULAR MÉDIAS DA TEMPORADA E RANKS (Para os cards e Hall da Fama)
                 let validosParaRank = [];
                 
                 Object.values(statsPilotos).forEach(st => {
-                    // Ritmo (PAC)
+                    // Média de Ritmo Limpo
                     st.ritmoMedio = calcMediaComparar(st.voltasSemSC) || 999;
-                    
-                    // Consistência (CON)
-                    st.mediaConsistencia = st.corridasComConsistencia > 0 ? (st.somaConsistencia / st.corridasComConsistencia) : 0;
-                    
-                    // Potencial (POT)
+                    // Média de Consistência
+                    st.mediaConsistencia = st.consistencias.length > 0 ? (st.consistencias.reduce((a,b)=>a+b,0) / st.consistencias.length) : 0;
+                    // Média de Potencial (Melhores voltas)
                     st.mediaPot = calcMediaComparar(st.melhoresVoltas) || 999;
                     
-                    // RAC: Adiciona o bônus de ultrapassagens ao score total de corridas
+                    // RAC Total (Posições + Ultrapassagens)
                     st.racScoreTotal += (st.overtakesFeitas * 0.5) - (st.overtakesLevadas * 0.2);
-                    
-                    if (st.corridasParticipadas > 0) {
-                        validosParaRank.push(st);
+
+                    // Média das Notas Finais (0 a 24)
+                    if (st.sessionScores && st.sessionScores.length > 0) {
+                        const somaScores = st.sessionScores.reduce((a, b) => a + b, 0);
+                        st.mediaSessionScore = somaScores / st.sessionScores.length;
+                    } else {
+                        st.mediaSessionScore = 0;
                     }
+
+                    if (st.corridasParticipadas > 0) validosParaRank.push(st);
                 });
 
                 const totalPilotos = validosParaRank.length;
 
-                // Ordena para achar os Ranks
                 const rankPace = [...validosParaRank].sort((a,b) => a.ritmoMedio - b.ritmoMedio);
                 const rankRAC = [...validosParaRank].sort((a,b) => b.racScoreTotal - a.racScoreTotal);
                 const rankPOT = [...validosParaRank].sort((a,b) => a.mediaPot - b.mediaPot);
@@ -369,7 +299,7 @@
                 rankRAC.forEach((st, index) => { st.posRAC = index + 1; });
                 rankPOT.forEach((st, index) => { st.posPOT = index + 1; });
 
-                // 3. NOTAS FINAIS
+                // 3. NOTAS FINAIS (O Visual do Card)
                 pilotosCalculados = [];
                 
                 validosParaRank.forEach(st => {
@@ -378,32 +308,17 @@
                         return Math.round(100 - ((pos - 1) / (totalPilotos - 1)) * 60);
                     };
 
-                    // PAC (Baseado no rank do ritmo real)
                     let pac = calcNotaRank(st.posPace);
-                    if (st.lapsDownTotal > 0) {
-                        pac = Math.max(20, pac - (st.lapsDownTotal * 10));
-                    }
-
-                    // CON (Valor bruto de 0 a 100)
                     let con = Math.round(st.mediaConsistencia);
-
-                    // RAC (Baseado no rank do Racecraft Total)
                     let rac = calcNotaRank(st.posRAC);
-
-                    // POT (Baseado no rank de velocidade de pico)
                     let pot = calcNotaRank(st.posPOT);
 
-                    // OVR BASE
-                    let ovrBase = (pac + rac + con + pot) / 4;
-                    
-                    // Penalidades no OVR
-                    ovrBase = ovrBase - st.penalidadesTotal;
-
-                    // Presença
+                    // 🎯 OVR FINAL: Média das notas do Comparar (0-24) convertida para 0-100
                     const taxaPresenca = st.corridasParticipadas / totalCorridasTemporada;
                     const multPresenca = 0.5 + (0.5 * taxaPresenca); 
                     
-                    const ovrFinal = Math.max(0, Math.round(ovrBase * multPresenca));
+                    let ovrFinal = Math.round((st.mediaSessionScore / 24) * 100 * multPresenca);
+                    ovrFinal = Math.max(0, Math.min(100, ovrFinal));
 
                     pilotosCalculados.push({
                         nome: st.nome,
@@ -423,6 +338,334 @@
                 console.error("Erro no cálculo:", e);
                 loading.classList.add('hidden');
             }
+        }
+
+        // ═══════════════════════════════════════════════════════════════
+        // 🆕 FUNÇÕES PORTADAS DO COMPARAR.HTML (100% FIEL)
+        // ═══════════════════════════════════════════════════════════════
+
+        function calcSetorLimpoJS(voltas, campo, voltasAfetadas) {
+            const validLaps = (voltas || []).filter(v => {
+                if (!v.t || v.t <= 0) return false;
+                if (!v.s1 && !v.s2 && !v.s3) return v.t > 30 && v.t < 300;
+                return v.s1 >= 10 && v.s2 >= 10 && v.s3 >= 10;
+            });
+            const semSC = validLaps.filter(v => !voltasAfetadas || !voltasAfetadas.has(v.n));
+            const base = semSC.length ? semSC : validLaps;
+            const raw = base.map(v => v[campo]).filter(v => v > 1 && v < 300);
+            if (!raw.length) return 0;
+            const ordenado = [...raw].sort((a,b)=>a-b);
+            const mediana = ordenado[Math.floor(ordenado.length/2)];
+            const limpo = raw.filter(v => v <= mediana * 1.10 && v >= mediana * 0.90);
+            const usar = limpo.length ? limpo : raw;
+            return Math.round(usar.reduce((a,b)=>a+b,0) / usar.length * 1000) / 1000;
+        }
+
+        function transformDadosVoltasJS(raw, stintsData, voltasAfetadas) {
+            const stintsPorPiloto = {};
+            (stintsData.pilotos || []).forEach(p => { stintsPorPiloto[p.nome] = p.stints || []; });
+
+            return (raw.pilotos || []).map((p, idx) => {
+                const stints = stintsPorPiloto[p.nome] || [];
+                const voltas = (p.voltas || []).map(v => {
+                    let tyre = v.pneu || v.tyre || v.compound || '';
+                    if (!tyre && stints.length > 0) {
+                        const stint = stints.find(s => v.numero_volta >= s.volta_inicio && v.numero_volta <= s.volta_fim);
+                        if (stint) tyre = stint.tipo_pneu;
+                    }
+                    return { n: v.numero_volta, t: v.tempo_total, s1: v.setor1 || 0, s2: v.setor2 || 0, s3: v.setor3 || 0, tyre };
+                });
+
+                const validLaps = voltas.filter(lap => {
+                    if (!lap.t || lap.t <= 0) return false;
+                    if (!lap.s1 && !lap.s2 && !lap.s3) return lap.t > 30 && lap.t < 300;
+                    return lap.s1 >= 10 && lap.s2 >= 10 && lap.s3 >= 10;
+                });
+
+                const temposValidos = validLaps.map(v => v.t).filter(Boolean);
+                const melhor = temposValidos.length ? Math.min(...temposValidos) : 0;
+
+                const temposBrutos = validLaps.map(v => v.t).filter(t => t > 10);
+                const medianaBruta = temposBrutos.length ? [...temposBrutos].sort((a, b) => a - b)[Math.floor(temposBrutos.length / 2)] : 0;
+
+                const voltasParaMedia = validLaps.filter(v => {
+                    if (voltasAfetadas && voltasAfetadas.has(v.n)) return false; 
+                    if (medianaBruta && v.t > medianaBruta * 1.08) return false; 
+                    return true;
+                });
+
+                let mediaLimpa = 0;
+                if (voltasParaMedia.length > 0) {
+                    mediaLimpa = voltasParaMedia.reduce((a, b) => a + b.t, 0) / voltasParaMedia.length;
+                }
+
+                const limpo = voltasParaMedia.map(v => v.t);
+                let consistencia = 0;
+                if (limpo.length > 1 && mediaLimpa > 0) {
+                    const n = limpo.length;
+                    const variance = limpo.reduce((sum, t) => sum + (t - mediaLimpa) ** 2, 0) / (n - 1);
+                    const dp = Math.sqrt(variance);
+                    consistencia = Math.max(0, Math.min(100, 100 - (dp / mediaLimpa * 100)));
+                    consistencia = Math.round(consistencia * 10) / 10;
+                }
+
+                return {
+                    id: idx, nome: p.nome || `Piloto ${idx + 1}`, numero: p.numero, posicao: p.posicao || idx + 1,
+                    melhor_volta: Math.round(melhor * 1000) / 1000, media_volta: Math.round(mediaLimpa * 1000) / 1000, consistencia,
+                    avg_s1: calcSetorLimpoJS(voltas, 's1', voltasAfetadas), avg_s2: calcSetorLimpoJS(voltas, 's2', voltasAfetadas), avg_s3: calcSetorLimpoJS(voltas, 's3', voltasAfetadas),
+                    total_voltas: voltas.length, voltas
+                };
+            }).filter(p => p.total_voltas > 0);
+        }
+
+        function calcularPerformanceViewJS(pilotos, tipoSessao, danoData, danoHist, posData, liderancaData, voltasAfetadas, deltaLider, periodosChuva, penalidadesData) {
+            const tipoLower = String(tipoSessao || '').trim().toLowerCase();
+            const isRace = tipoLower.includes('race') || tipoLower.includes('corrida') || tipoLower.includes('sprint');
+
+            const pilotsDataBruto = pilotos.map(p => {
+                const pos = posData[p.nome] || {};
+                return {
+                    nome: p.nome, posicao: p.posicao || 99, grid: pos.grid || null, posFinal: pos.final || p.posicao || null,
+                    melhorVolta: p.melhor_volta || null, consistencia: p.consistencia || 0, voltas: p.voltas || [],
+                    tot: p.media_volta || null, nVoltas: (p.voltas||[]).filter(v=>v.t&&v.t>30).length,
+                };
+            }).filter(p => p.tot !== null);
+
+            const maxVoltasCorrida = Math.max(...pilotsDataBruto.map(p => p.nVoltas), 0);
+            const pilotsData = pilotsDataBruto.filter(p => p.nVoltas >= maxVoltasCorrida * 0.90);
+
+            if (!pilotsData.length) return [];
+
+            const bestMelhorVolta = (() => {
+                const vals = pilotsData.map(p => p.melhorVolta).filter(v => v && v > 0);
+                return vals.length ? Math.min(...vals) : null;
+            })();
+
+            const bestSano = (campo) => {
+                const vals = pilotsData.filter(p => p[campo]).map(p => p[campo]).sort((a,b) => a-b);
+                if (!vals.length) return null;
+                const mediana = vals[Math.floor(vals.length / 2)];
+                const sane = vals.filter(v => v >= mediana * 0.85);
+                return sane.length ? Math.min(...sane) : Math.min(...vals);
+            };
+
+            const best = { tot: bestSano('tot') };
+            const scorePuro = (val, bestVal) => {
+                if (!val || !bestVal) return null;
+                return Math.max(0, Math.min(10, 10 - (((val - bestVal) / bestVal) * 100) * 2));
+            };
+
+            const calcBonusDano = (nome, posicao) => {
+                const d = danoData[nome];
+                if (!d || !d.total || d.total < 1) return 0;
+                return Math.min(1.5, (d.total / 100) * (posicao <= 3 ? 1.0 : posicao <= 6 ? 0.7 : posicao <= 10 ? 0.4 : 0.1) * 1.5);
+            };
+
+            const calcBonusPosicao = (grid, posFinal) => {
+                if (!grid || !posFinal || grid <= 0 || posFinal <= 0) return 0;
+                const delta = grid - posFinal;
+                if (delta === 0) return 0;
+                if (delta > 0) return Math.min(2.5, delta * 0.12 * (1 + Math.min(delta, 20) / 20));
+                return Math.max(-2.0, delta * 0.12 * 1.25);
+            };
+
+            const calcBonusFeitos = (p) => {
+                const pole = p.grid === 1;
+                const vmr = bestMelhorVolta !== null && !!p.melhorVolta && Math.abs(p.melhorVolta - bestMelhorVolta) < 0.0005;
+                const venceu = p.posFinal === 1;
+                if (pole && vmr && venceu) return { valor: (liderancaData[p.nome] ? 11.0 : 3.0), tipo: (liderancaData[p.nome] ? 'grand_chelem' : 'hat_trick') };
+                return { valor: 0, tipo: null };
+            };
+
+            const rankBy = (field) => { const s = [...pilotsData].filter(p=>p[field]).sort((a,b)=>a[field]-b[field]); const r = {}; s.forEach((p,i)=>r[p.nome]=i+1); return r; };
+            const rankTot = rankBy('tot');
+            const validLap = (v) => Number.isFinite(v?.t) && v.t > 10;
+            
+            const bestSectorSession = (f) => {
+                const vals = pilotsData.flatMap(p => (p.voltas||[]).filter(validLap).map(v=>v[f]).filter(v=>Number.isFinite(v)&&v>1&&v<300));
+                return vals.length ? Math.min(...vals) : null;
+            };
+            const bestLapSession = (() => {
+                const vals = pilotsData.flatMap(p => (p.voltas||[]).filter(validLap).map(v=>v.t));
+                return vals.length ? Math.min(...vals) : null;
+            })();
+            const bestSectorsSession = { s1: bestSectorSession('s1'), s2: bestSectorSession('s2'), s3: bestSectorSession('s3') };
+
+            const calcBonusMelhores = (p) => {
+                const bs = ['s1', 's2', 's3'].reduce((tot, f) => tot + ((p.voltas||[]).some(v => validLap(v) && Number.isFinite(v[f]) && Math.abs(v[f] - bestSectorsSession[f]) < 0.0005) ? 0.2 : 0), 0);
+                const mv = bestLapSession !== null && (p.voltas||[]).some(v => validLap(v) && Math.abs(v.t - bestLapSession) < 0.0005);
+                return bs + (mv ? 0.2 : 0);
+            };
+
+            const calcBonusGanhoVolta2 = (p) => {
+                if (!isRace) return 0;
+                const posVolta2 = Number(posData[p.nome]?.posicoes?.[2]);
+                if (!Number.isFinite(p.grid) || p.grid < 1 || !Number.isFinite(posVolta2) || posVolta2 < 1) return 0;
+                return Math.min(2.0, Math.max(0, p.grid - posVolta2) * 0.2);
+            };
+
+            const calcBonusPodioVsRitmo = (p) => {
+                if (!isRace) return 0;
+                const ritmo = rankTot[p.nome];
+                if (!ritmo || !Number.isFinite(p.posFinal) || p.posFinal > 3 || ritmo <= 3) return 0;
+                return Math.min(2.0, Math.max(0, ritmo - p.posFinal) * 0.5);
+            };
+
+            const calcBonusLideranca = (p) => {
+                if (!isRace) return 0;
+                const posicoes = posData[p.nome]?.posicoes || {};
+                const voltas = Object.keys(posicoes).map(Number).filter(v => v > 0 && Number.isFinite(posicoes[v]));
+                if (!voltas.length) return 0;
+                const pct = voltas.filter(v => posicoes[v] === 1).length / voltas.length * 100;
+                if (pct < 50) return 0;
+                return Math.min(1.0, 0.5 + ((pct - 50) / 49) * 0.5);
+            };
+
+            const calcBonusVitoriaForaTop10 = (p) => {
+                if (!isRace || !Number.isFinite(p.grid) || p.grid <= 10 || p.posFinal !== 1) return 0;
+                return Math.min(2.2, p.grid / 10);
+            };
+
+            const calcBonusVitoriaForaTop20 = (p) => {
+                if (!isRace || !Number.isFinite(p.grid) || p.grid <= 19 || p.grid > 22 || p.posFinal !== 1) return 0;
+                return Math.min(3.5, 1.5 * (p.grid - 20) * 1.0);
+            };
+
+            const calcBonusMargemVitoria = (p) => {
+                if (!isRace || p.posFinal !== 1) return 0;
+                const gap = deltaLider;
+                if (!Number.isFinite(gap) || gap < 10) return 0;
+                let bonus = 1.0;
+                if (gap > 10) bonus += Math.min(Math.floor((gap - 10) / 5), 5) * 0.5;
+                if (gap > 35) bonus += Math.floor((gap - 35) / 5) * 1.0;
+                return bonus;
+            };
+
+            const calcBonusResiliencia = (p) => {
+                if (!isRace) return 0;
+                const historico = danoHist[p.nome] || {};
+                const voltas = (p.voltas || []).filter(validLap).sort((a,b) => a.n - b.n);
+                const danoTotal = (d) => (d?.asa_esquerda||0)*0.35 + (d?.asa_direita||0)*0.35 + (d?.asa_traseira||0)*0.15 + (d?.assoalho||0)*0.2 + (d?.difusor||0)*0.15 + (d?.sidepods||0)*0.15;
+                const primeiroDano = voltas.findIndex(v => danoTotal(historico[v.n] || null) >= 1);
+                if (primeiroDano < 2) return 0;
+                const antes = voltas.slice(0, primeiroDano).map(v => v.t);
+                const depois = voltas.slice(primeiroDano).filter(v => danoTotal(historico[v.n] || null) >= 1).map(v => v.t);
+                if (antes.length < 2 || depois.length < 2) return 0;
+                const mediaAntes = antes.reduce((a,b) => a+b, 0) / antes.length;
+                const mediaDepois = depois.reduce((a,b) => a+b, 0) / depois.length;
+                const danoMedio = depois.reduce((a,v) => a + danoTotal(historico[v.n] || null), 0) / depois.length;
+                const perdaRelativa = Math.max(0, (mediaDepois - mediaAntes) / mediaAntes);
+                const preservacao = Math.max(0, Math.min(1, 1 - perdaRelativa / 0.05));
+                const severidade = Math.max(0, Math.min(1, danoMedio / 40));
+                const duracao = Math.max(0, Math.min(1, depois.length / 5));
+                return Math.min(1.0, severidade * duracao * preservacao);
+            };
+
+            const calcRainPace = (p) => {
+                const rainLaps = (p.voltas || []).filter(v => {
+                    const c = String(v.tyre || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                    return (c.includes('WET') || c.includes('INTER') || c.includes('CHUVA') || c.includes('MOLH') || c === 'W' || c === 'I') && v.t > 30 && v.t < 300;
+                });
+                if (rainLaps.length < 3) return null;
+                const times = rainLaps.map(v => v.t).sort((a, b) => a - b);
+                const limpos = times.filter(t => t <= times[0] * 1.15);
+                return limpos.length > 0 ? limpos.reduce((a, b) => a + b, 0) / limpos.length : null;
+            };
+
+            const rainRanking = (() => {
+                if (!isRace) return {};
+                const cand = pilotsData.map(p => { const pace = calcRainPace(p); return pace !== null ? { nome: p.nome, pace } : null; }).filter(Boolean).sort((a, b) => a.pace - b.pace);
+                const m = {}; cand.forEach((c, idx) => { m[c.nome] = { nivel: idx === 0 ? 'deus' : idx === 1 ? 'rei' : idx <= 4 ? 'bom' : null }; });
+                return m;
+            })();
+
+            const calcBonusChuva = (p) => {
+                if (!isRace) return 0;
+                const lapsSet = new Set();
+                let lapsLeve = 0, lapsPesada = 0;
+                for (const per of (periodosChuva || [])) {
+                    const ini = per.volta_inicio || 0, fim = per.volta_fim || ini;
+                    for (let v = ini; v <= fim; v++) lapsSet.add(v);
+                    if (per.tipo === 'pesada') lapsPesada += Math.max(0, fim - ini + 1); else lapsLeve += Math.max(0, fim - ini + 1);
+                }
+                (p.voltas || []).filter(v => {
+                    const c = String(v.tyre || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                    return (c.includes('WET') || c.includes('INTER') || c.includes('CHUVA') || c.includes('MOLH') || c === 'W' || c === 'I') && v.t > 30;
+                }).forEach(v => { if (!lapsSet.has(v.n)) { lapsSet.add(v.n); lapsLeve += 1; } });
+                
+                const totalLaps = lapsSet.size;
+                let pontosDuracao = (Math.floor(lapsPesada / 10) * 1.5) + (Math.floor(lapsLeve / 10) * 1.0);
+                pontosDuracao = Math.min(6.0, pontosDuracao);
+                const duracao = pontosDuracao * (p.posFinal <= 3 ? 1.0 : p.posFinal <= 10 ? 0.7 : 0.4);
+                
+                const t = rainRanking[p.nome];
+                let titulo = 0;
+                if (t) { if (t.nivel === 'deus') titulo = 5.0; else if (t.nivel === 'rei') titulo = 3.5; else if (t.nivel === 'bom') titulo = 2.0; }
+                return duracao + titulo;
+            };
+
+            return pilotsData.map(p => {
+                const baseScore = scorePuro(p.tot, best.tot) || 0;
+                const bDano = calcBonusDano(p.nome, p.posicao);
+                const bPos = calcBonusPosicao(p.grid, p.posFinal);
+                const bGrid = 0;
+                const bFeitos = calcBonusFeitos(p).valor;
+                const bRitmo = 0;
+                const bMelhores = calcBonusMelhores(p);
+                const bGanho2 = calcBonusGanhoVolta2(p);
+                const bPodio = calcBonusPodioVsRitmo(p);
+                const bLider = calcBonusLideranca(p);
+                const bFora10 = calcBonusVitoriaForaTop10(p);
+                const bFora20 = calcBonusVitoriaForaTop20(p);
+                const bResil = calcBonusResiliencia(p);
+                const bMargem = calcBonusMargemVitoria(p);
+                const bChuva = calcBonusChuva(p);
+                
+                // Punições
+                const pens = (penalidadesData || []).filter(pen => String(pen.piloto_nome).toLowerCase() === p.nome.toLowerCase());
+                let penPts = 0;
+                pens.forEach(pen => {
+                    const tipo = String(pen.tipo_str || '').toLowerCase();
+                    const tempo = Number(pen.tempo || 0);
+                    if (/drive|drive_?through|^dt$/i.test(tipo) || /stop[_\s]?go|stopgo|^sg$/i.test(tipo)) penPts += 5;
+                    else if (!/servid|cumprid|cleared|removid|concluid|limpo|served_ok|done/i.test(tipo) && tempo > 0) {
+                        const seg = tempo > 100 ? tempo / 1000 : tempo;
+                        penPts += seg <= 3 ? (seg / 3) : (1 + (seg - 3) * (4 / 7));
+                    }
+                });
+                penPts = Math.min(10, penPts);
+
+                let total = baseScore + bDano + bPos + bGrid + bFeitos + bRitmo + bMelhores + bGanho2 + bPodio + bLider + bFora10 + bFora20 + bResil + bMargem + bChuva - penPts;
+                total = Math.max(0, Math.min(24.0, total));
+
+                // Calcula o RAC bruto para mandar para o rank da temporada
+                let racBruto = 0;
+                const posicoes = posData[p.nome]?.posicoes || {};
+                const valoresPos = Object.values(posicoes).map(v => parseInt(v)).filter(v => v && v > 0);
+                if (valoresPos.length > 0 && p.grid && p.posFinal) {
+                    const pior = Math.max(...valoresPos);
+                    const ganho = p.grid - p.posFinal;
+                    const queda = pior - p.grid;
+                    const rec = pior - p.posFinal;
+                    racBruto = ganho * 1.0;
+                    if (queda > 0 && rec > 0 && p.posFinal < p.grid) racBruto += Math.min(rec, queda) * 0.5;
+                    if (p.grid <= 3 && p.posFinal <= 3 && queda <= 0) racBruto += 1.0;
+                    const posV1 = posicoes["1"] ? parseInt(posicoes["1"]) : null;
+                    if (posV1 && posV1 > 0) racBruto += Math.max(0, p.grid - posV1) * 1.0;
+                }
+
+                return {
+                    nome: p.nome,
+                    equipe: "F1",
+                    scoreFinal: total,
+                    tot: p.tot,
+                    melhorVolta: p.melhorVolta,
+                    consistencia: p.consistencia,
+                    racScore: racBruto,
+                    overtakesFeitas: 0,
+                    overtakesLevadas: 0
+                };
+            });
         }
 
         function renderizarHallDaFama() {
@@ -535,14 +778,26 @@
             return '#e10600'; 
         }
 
-        function getOVRColor(ovr) {
-            if (ovr >= 95) return '#facc15'; 
-            if (ovr >= 90) return '#a3e635'; 
-            if (ovr >= 85) return '#22c55e'; 
-            if (ovr >= 80) return '#3b82f6'; 
-            if (ovr >= 75) return '#f97316'; 
-            return '#ef4444'; 
-        }
+    function getOVRColor(ovr) {
+    if (ovr == 100) return '#d6ffe7'; //platina
+    if (ovr >= 95) return '#f8d66d'; // Ouro - elite
+    if (ovr >= 90) return '#b8e35f'; // Verde-lima - excepcional
+    if (ovr >= 85) return '#65d68a'; // Verde - excelente
+    if (ovr >= 80) return '#48c4c9'; // Turquesa - muito bom
+    if (ovr >= 75) return '#5b9df9'; // Azul - bom
+    if (ovr >= 70) return '#7b83f6'; // Índigo - acima da média
+    if (ovr >= 65) return '#b477e8'; // Lilás - regular
+    if (ovr >= 60) return '#d66bb3'; // Rosa - abaixo da média
+    if (ovr >= 55) return '#e47791'; // Coral - fraco
+    if (ovr >= 50) return '#e58a68'; // Laranja suave
+    if (ovr >= 40) return '#bd6b62'; // Terracota
+    if (ovr >= 30) return '#8f5b78'; // Roxo fechado
+    if (ovr >= 20) return '#5d547c'; // Roxo azulado
+    if (ovr >= 10) return '#414967'; // Azul acinzentado
+    if (ovr >= 0) return '#2b3045';  // Muito baixo
+
+    return '#ef4444'; // Valor inválido
+}
 
         carregarTemporadas();
     </script>

@@ -80,6 +80,8 @@
   .legenda.on { display:block; }
   .grad { height:10px; width:180px; margin-top:6px; border-radius:4px; background:linear-gradient(90deg, #001a66 0%, #00c8ff 25%, #00ff41 50%, #ffd400 75%, #ff2020 100%); }
   .grad-lbl { display:flex; justify-content:space-between; margin-top:2px; color:#888; }
+  .leg-ers { display:flex; gap:12px; margin-top:6px; font-size:10px; font-weight:700; }
+  .leg-ers span { display:flex; align-items:center; gap:4px; }
 
   .toast { position:fixed; top:54px; right:16px; z-index:100; display:none; flex-direction:column; gap:4px; padding:10px 14px; border-radius:8px; background:rgba(20,10,10,.95); backdrop-filter:blur(8px); border:1px solid rgba(239,68,68,.5); font-size:11px; min-width:220px; max-width:320px; box-shadow:0 8px 24px rgba(0,0,0,.6); }
   .toast.on { display:flex; }
@@ -412,6 +414,7 @@
           <option value="tracado">Traçado</option>
           <option value="radar">Radar</option>
           <option value="heatmap">Heatmap</option>
+          <option value="ers">ERS (Bateria)</option>
         </select>
       </label>
       <button id="btnReset">Reset</button>
@@ -448,6 +451,10 @@ const state = {
   selectedDriver: null, compareDriver: null,
   activeTab: 'tyres', formula: 'F1',
   deltaTrend: { lastLapRef: 0, prevDelta: null, currentDelta: null },
+  // NOVO: ERS
+  ersSamples: [],
+  ersLastFetch: 0,
+  ersDriver: null,
 };
 
 let _liveClock = {
@@ -550,7 +557,6 @@ const API_BASE = "/api/tracados";
 
 async function ls_load(track) {
   if (!track) return [];
-
   try {
     const r = await fetch(`${API_BASE}/${encodeURIComponent(track)}`, { cache: "no-store" });
     if (r.ok) {
@@ -574,15 +580,12 @@ async function ls_load(track) {
 
 function ls_save(track, segmentos) {
   if (!track) return;
-
   const dados = segmentos.filter(s => Array.isArray(s) && s.length > 0);
-  // 🆕 Não trunca em 20 — mantém até 300 segmentos (várias voltas completas)
   const finais = dados.length > 300 ? dados.slice(-300) : dados;
 
   try {
     localStorage.setItem(LS_KEY + "::" + track, JSON.stringify(finais));
   } catch (e) { console.warn("ls_save localStorage:", e); }
-
   salvarNoBackendDebounced(track, finais, state.pista);
 }
 
@@ -637,7 +640,6 @@ window.addEventListener("beforeunload", () => {
   if (!state.pistaKey || !state.tracado.length) return;
 
   const segs   = state.tracado.filter(s => Array.isArray(s) && s.length > 0);
-  // 🆕 Não trunca em 20 — mantém até 300
   const finais = segs.length > 300 ? segs.slice(-300) : segs;
 
   try {
@@ -666,17 +668,10 @@ function ls_clear(track) {
   } catch {}
 
   fetch(`${API_BASE}/${encodeURIComponent(track)}`, { method: "DELETE" })
-    .then(r => r.ok && console.log(`🗑️  ${track} removido do backend`))  // 🆕 fix r.ok
+    .then(r => r.ok && console.log(`🗑️  ${track} removido do backend`))
     .catch(e => console.warn("ls_clear backend:", e));
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   🆕 DETECTOR AUTOMÁTICO DE VOLTA COMPLETA
-   • Guarda o ponto de partida do líder
-   • Considera "saiu do início" quando se afasta 30% do diâmetro da pista
-   • Considera "voltou" quando chega a 5% do ponto de partida
-   • Ao detectar → forcarSaveImediato() + toast na barra
-   ═══════════════════════════════════════════════════════════════ */
 let _voltaInicioPonto = null;
 let _saiuDoInicio     = false;
 let _toastTimer       = null;
@@ -760,7 +755,6 @@ function push_ponto(x, z, speed) {
     seg.push({ x, z, speed });
     if (seg.length > PONTOS_POR_SEGMENTO) segs.push(seg.slice(-1000));
   }
-  // 🆕 Só descarta segmentos MUITO antigos — e apenas se a pista já completou ≥1 volta
   if (state.voltaCompleta && segs.length > 300) segs.shift();
 
   _invalidarCacheTrail();
@@ -854,7 +848,6 @@ const _posTarget = new Map();
 
 function _feedInterpolacao(pilotos) {
   const now = performance.now();
-
   if (_ultimoFeed > 0) {
     const dt = now - _ultimoFeed;
     if (dt > 10 && dt < 500) {
@@ -958,6 +951,61 @@ function _drawTrailToOffscreen(b, W, H) {
       }
     }
   }
+
+  if (state.modo === 'ers') {
+    // Draw base track dimly so ERS pops out
+    _offTrailCtx.strokeStyle = 'rgba(255,255,255,0.1)';
+    _offTrailCtx.lineWidth = 10 * state.escala;
+    _offTrailCtx.lineCap = 'round'; _offTrailCtx.lineJoin = 'round';
+    for (const seg of state.tracado) {
+      if (seg.length < 2) continue;
+      _offTrailCtx.beginPath();
+      seg.forEach((p, i) => {
+        const [sx, sy] = worldToScreen(p.x, p.z, b);
+        i === 0 ? _offTrailCtx.moveTo(sx, sy) : _offTrailCtx.lineTo(sx, sy);
+      });
+      _offTrailCtx.stroke();
+    }
+  }
+}
+
+// NOVO: Desenha as amostras de ERS do piloto selecionado
+function drawERS(b) {
+  if (!state.ersSamples || state.ersSamples.length < 2) return;
+  const escala = Math.min(2, state.escala);
+  ctx.lineWidth = 6 * escala;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const ERS_CORES = {
+    0: '#0090d0', // None
+    1: '#ffd400', // Medium
+    2: '#ff8c00', // Hotlap
+    3: '#e10600'  // Overtake
+  };
+
+  for (let i = 0; i < state.ersSamples.length - 1; i++) {
+    const p1 = state.ersSamples[i];
+    const p2 = state.ersSamples[i + 1];
+
+    if (Math.abs(p1.x - p2.x) > 500 || Math.abs(p1.z - p2.z) > 500) continue;
+
+    const [x1, y1] = worldToScreen(p1.x, p1.z, b);
+    const [x2, y2] = worldToScreen(p2.x, p2.z, b);
+
+    let cor = ERS_CORES[0];
+    if (p1.deploy) cor = '#e10600';
+    else if (p1.harvest) cor = '#00e87a';
+    else if (p1.mode === 1) cor = '#ffd400';
+    else if (p1.mode === 2) cor = '#ff8c00';
+    else if (p1.mode === 3) cor = '#e10600';
+
+    ctx.beginPath();
+    ctx.strokeStyle = cor;
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
 }
 
 function draw() {
@@ -971,10 +1019,17 @@ function draw() {
 
   const pilotosComPos = state.pilotos.filter(p => p.has_pos);
   const trail = allTrailPoints();
-  if (!pilotosComPos.length && !trail.length) return;
+  
+  // NOVO: Incluir pontos de ERS na bounding box se estiver no modo ERS
+  const ptsBounding = [...trail, ...pilotosComPos];
+  if (state.modo === 'ers' && state.ersSamples.length > 0) {
+    ptsBounding.push(...state.ersSamples);
+  }
+
+  if (!ptsBounding.length) return;
 
   if (!_cacheBounds) {
-    _cacheBounds = calcBounds([...trail, ...pilotosComPos]);
+    _cacheBounds = calcBounds(ptsBounding);
   }
   const b = _cacheBounds;
 
@@ -984,6 +1039,11 @@ function draw() {
     _drawTrailToOffscreen(b, W, H);
   }
   ctx.drawImage(_offTrail, 0, 0, W, H);
+
+  // NOVO: Desenha o ERS sobre a pista base
+  if (state.modo === 'ers') {
+    drawERS(b);
+  }
 
   for (const p of pilotosComPos) {
     const pos = _getPos(p);
@@ -1927,8 +1987,32 @@ document.getElementById('selTema').onchange = e => { state.tema = e.target.value
 document.getElementById('selModo').onchange = e => {
   state.modo = e.target.value;
   _offTrailKey = '';
-  document.getElementById('legenda').classList.toggle('on', state.modo === 'heatmap');
+  
+  const leg = document.getElementById('legenda');
+  if (state.modo === 'ers') {
+    leg.innerHTML = `
+      ERS (Bateria)
+      <div class="leg-ers">
+        <span style="color:#0090d0"><b>■</b> NONE</span>
+        <span style="color:#00e87a"><b>■</b> RECUPERA</span>
+        <span style="color:#ffd400"><b>■</b> MEDIUM</span>
+        <span style="color:#ff8c00"><b>■</b> HOTLAP</span>
+        <span style="color:#e10600"><b>■</b> DEPLOY</span>
+      </div>
+    `;
+    leg.classList.add('on');
+  } else if (state.modo === 'heatmap') {
+    leg.innerHTML = `
+      Velocidade (km/h)
+      <div class="grad"></div>
+      <div class="grad-lbl"><span>0</span><span>175</span><span>350</span></div>
+    `;
+    leg.classList.add('on');
+  } else {
+    leg.classList.remove('on');
+  }
 };
+
 document.getElementById('btnReset').onclick  = resetZoom;
 
 document.getElementById('btnLimpar').onclick = () => {
@@ -2256,7 +2340,6 @@ async function tick() {
       state.voltaCompleta = false;
       _voltaInicioPonto   = null;
       _saiuDoInicio       = false;
-      // 🆕 reset do toast caso esteja ativo durante troca de pista
       clearTimeout(_toastTimer);
       _toastOriginalText  = null;
       pontosDesdeSave     = 0;
@@ -2295,6 +2378,21 @@ async function tick() {
       } else closeModal();
     }
 
+    // NOVO: Fetch ERS ao vivo se estiver no modo ERS
+    if (state.modo === 'ers' && state.selectedDriver) {
+      if (Date.now() - state.ersLastFetch > 1000) {
+        state.ersLastFetch = Date.now();
+        fetch(`/api/ers_live/${encodeURIComponent(state.selectedDriver)}`, { cache: 'no-store' })
+          .then(res => res.json())
+          .then(json => {
+            if (json && json.samples) state.ersSamples = json.samples;
+          })
+          .catch(() => {});
+      }
+    } else {
+      state.ersSamples = [];
+    }
+
     /* Trail do líder — só grava se state.recording === true */
     const lider = state.pilotos.find(p => p.posicao === 1 && !p.is_pit && p.has_pos);
     if (lider && state.recording) {
@@ -2310,7 +2408,6 @@ async function tick() {
         }
       }
 
-      // 🆕 Detector de volta completa → SALVA IMEDIATAMENTE
       if (_detectarVoltaCompleta(pos.x, pos.z)) {
         console.log('🏁 Volta completa detectada — salvando traçado');
         state.voltaCompleta = true;
