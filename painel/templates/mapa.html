@@ -62,6 +62,69 @@
   .session-bar .spacer { flex:1; }
   .session-bar .w-icon { font-size:16px; line-height:1; }
   .session-bar .w-temp { font-size:14px; font-weight:800; color:#fff; }
+  .weather-trigger { border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; padding:2px; border-radius:4px; }
+  .weather-trigger:hover, .weather-trigger:focus-visible { background:rgba(255,255,255,.14); outline:none; }
+  .weather-popover { position:fixed; top:54px; right:14px; z-index:150; width:min(520px, calc(100vw - 24px)); display:none; color:#fff; background:#0b0e16; border:1px solid #394150; border-radius:5px; box-shadow:0 12px 32px rgba(0,0,0,.7); overflow:hidden; }
+  .weather-popover.on { display:block; }
+  .weather-popover-title { display:flex; align-items:center; justify-content:space-between; padding:8px 12px; color:#111; background:#f2f2f2; font-size:13px; font-weight:900; letter-spacing:.4px; }
+  .weather-popover-close { border:0; background:transparent; color:#111; font-size:18px; font-weight:900; cursor:pointer; }
+  .settings-popover { width:min(350px, calc(100vw - 24px)); max-height:calc(100vh - 70px); overflow-y:auto; }
+  .settings-body { padding:12px; display:flex; flex-direction:column; gap:9px; font-size:12px; }
+  .settings-row { display:flex; align-items:center; justify-content:space-between; gap:10px; color:#e6e6e6; cursor:pointer; }
+  .settings-row input[type="checkbox"] { width:16px; height:16px; accent-color:#009d45; cursor:pointer; }
+  .settings-row input[type="range"] { width:115px; accent-color:#009d45; cursor:pointer; }
+  .settings-sep { height:1px; background:rgba(255,255,255,.1); margin:2px 0; }
+  .settings-sec-lbl { display:flex; align-items:center; justify-content:space-between; font-size:10px; font-weight:800; letter-spacing:1px; color:#888; text-transform:uppercase; }
+  .settings-select { background:#111722; color:#fff; border:1px solid #394150; border-radius:4px; padding:4px 6px; font-size:11px; max-width:165px; outline:none; }
+  .settings-textarea { width:100%; min-height:58px; resize:vertical; background:#111722; color:#fff; border:1px solid #394150; border-radius:5px; padding:7px 8px; font-family:inherit; font-size:11px; line-height:1.35; outline:none; }
+  .settings-textarea:focus { border-color:#009d45; }
+  .cfg-chips { display:flex; flex-wrap:wrap; gap:4px; }
+  .cfg-chip { background:#172030; color:#cbd5e1; border:1px solid #2e3a4e; border-radius:4px; padding:2px 6px; font-size:10px; font-weight:700; cursor:pointer; }
+  .cfg-chip:hover { background:#24324a; color:#fff; border-color:#009d45; }
+  .cfg-drivers-box { display:flex; flex-wrap:wrap; gap:4px; max-height:84px; overflow-y:auto; padding:6px; background:#111722; border:1px solid #262f40; border-radius:5px; }
+  .cfg-driver-chip { display:inline-flex; align-items:center; gap:4px; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:800; background:#1a2232; color:#aaa; border:1px solid #2d3748; cursor:pointer; user-select:none; }
+  .cfg-driver-chip.on { background:rgba(0,157,69,.22); color:#fff; border-color:#009d45; }
+  .cfg-driver-dot { width:6px; height:6px; border-radius:50%; }
+  .cfg-mini-btn { background:transparent; border:0; color:#23e07a; font-size:10px; font-weight:700; cursor:pointer; }
+  .cfg-mini-btn:hover { text-decoration:underline; }
+  .cfg-events-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:11px; color:#d1d5db; }
+  .cfg-events-grid label { display:flex; align-items:center; gap:6px; cursor:pointer; }
+  .cfg-events-grid input { accent-color:#009d45; }
+  .settings-footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding-top:8px; border-top:1px solid rgba(255,255,255,.1); }
+  .settings-status { font-size:10px; color:#888; }
+  .settings-status.ok { color:#23e07a; }
+  .settings-actions { display:flex; flex-wrap:wrap; gap:6px; }
+  #cfgMicHeard { line-height:1.35; overflow-wrap:anywhere; }
+  .settings-test-btn { background:#1c2433; color:#fff; border:1px solid #394150; border-radius:4px; padding:5px 10px; font-size:11px; font-weight:700; cursor:pointer; }
+  .settings-test-btn:hover { background:#283347; }
+  .settings-test-btn.recording { background:#7f1d1d; border-color:#ef4444; }
+  .team-radio-hud { position:fixed; top:112px; left:340px; z-index:95; width:290px; display:none; flex-direction:column; background:rgba(10,12,18,.96); border:1px solid #2e3545; border-left:4px solid #e10600; border-radius:6px; box-shadow:0 12px 32px rgba(0,0,0,.85); overflow:hidden; animation:pitIn .22s ease both; }
+  .team-radio-hud.on { display:flex; }
+  .tr-hdr { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; background:#111622; border-bottom:1px solid #1f2533; }
+  .tr-driver { display:flex; align-items:center; gap:6px; font-weight:900; font-size:13px; letter-spacing:1px; }
+  .tr-tag { font-size:9px; font-weight:900; letter-spacing:1.4px; color:#ffd400; text-transform:uppercase; }
+  .tr-wave { display:flex; align-items:flex-end; gap:2px; height:14px; }
+  .tr-wave span { width:3px; height:4px; background:#23e07a; border-radius:2px; animation:trWave .55s ease-in-out infinite alternate; }
+  .tr-wave span:nth-child(2) { animation-delay:.12s; }
+  .tr-wave span:nth-child(3) { animation-delay:.25s; }
+  .tr-wave span:nth-child(4) { animation-delay:.08s; }
+  .tr-wave span:nth-child(5) { animation-delay:.32s; }
+  @keyframes trWave { from { height:3px; } to { height:14px; } }
+  .tr-msg { padding:9px 11px; font-size:12px; line-height:1.35; color:#f1f5f9; font-weight:600; }
+  .weather-forecast-grid { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); }
+  .weather-forecast-col { min-width:0; text-align:center; background:linear-gradient(180deg,#303a4d,#17202d); border-right:1px solid rgba(255,255,255,.12); }
+  .weather-forecast-col:last-child { border-right:0; }
+  .weather-forecast-time { padding:5px 2px; background:#111722; color:#f4f4f4; font-size:10px; font-weight:800; white-space:nowrap; }
+  .weather-forecast-data { min-height:54px; padding:8px 3px 6px; display:flex; flex-direction:column; justify-content:center; gap:2px; }
+  .weather-forecast-pct { font-size:16px; line-height:18px; font-weight:900; font-variant-numeric:tabular-nums; }
+  .weather-forecast-condition { overflow:hidden; color:#e7f332; font-size:9px; font-weight:900; text-overflow:ellipsis; white-space:nowrap; text-transform:uppercase; }
+  .weather-forecast-col.unavailable .weather-forecast-condition { color:#8a8f99; }
+  @media (max-width:520px) {
+    .weather-popover { right:8px; }
+    .weather-forecast-time { font-size:8px; }
+    .weather-forecast-pct { font-size:13px; }
+    .weather-forecast-condition { font-size:7px; }
+  }
 
   .map-container { position:relative; overflow:hidden; display:flex; flex-direction:column; }
   canvas { display:block; width:100%; flex:1; cursor:grab; min-height:0; }
@@ -73,7 +136,7 @@
   .bar select:hover, .bar button:hover { background:#1a1a1a; }
   .bar .pill { background:#009d45; padding:4px 10px; border-radius:6px; font-weight:700; font-size:11px; letter-spacing:.5px; text-transform:uppercase; }
   .bar .info { margin-left:auto; color:#888; font-size:10px; }
-  .toggle-lb { position:absolute; top:54px; left:12px; z-index:20; background:#111; color:#fff; border:1px solid #333; padding:5px 10px; border-radius:6px; cursor:pointer; font-size:11px; display:none; }
+  .toggle-lb { position:absolute; top:108px; left:12px; z-index:46; background:#111; color:#fff; border:1px solid #333; padding:5px 10px; border-radius:6px; cursor:pointer; font-size:11px; display:none; }
   .app.sem-lb .toggle-lb { display:block; }
 
   .legenda { position:absolute; bottom:16px; right:16px; padding:10px 14px; background:rgba(10,10,10,.75); backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,.08); border-radius:10px; font-size:10px; letter-spacing:.5px; z-index:10; display:none; }
@@ -100,7 +163,7 @@
   @keyframes dmgPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.5); } 50% { box-shadow: 0 0 0 6px rgba(239,68,68,0); } }
   .toast .part-icon { display: inline-block; font-size: 9px; color: #aaa; margin-left: 2px; letter-spacing: .2px; }
 
-  .side-panel { position:absolute; top:58px; right:210px; z-index:14; width:236px; display:none; flex-direction:column; border-radius:4px; overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,.8); font-family:'Titillium Web','Segoe UI',sans-serif; animation:pitIn .25s ease both; background:#0a0a0a; }
+  .side-panel { position:absolute; top:108px; right:210px; z-index:40; width:236px; display:none; flex-direction:column; border-radius:4px; overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,.8); font-family:'Titillium Web','Segoe UI',sans-serif; animation:pitIn .25s ease both; background:#0a0a0a; }
   .side-panel.on { display:flex; }
 
   .cmp-header { display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; background:#111; padding:6px 10px; border-bottom:1px solid #1a1a1a; gap:6px; }
@@ -122,7 +185,7 @@
   .cmp-val.warn { color:#ffd400; font-weight:900; }
 
   .drs-header { display:flex; align-items:center; gap:8px; background:#111; padding:6px 10px; border-bottom:1px solid #1a1a1a; }
-  .drs-header .bar { width:4px; height:18px; border-radius:1px; }
+  .drs-header .drs-bar { display:inline-block; width:4px; height:14px; border-radius:2px; flex-shrink:0; }
   .drs-header .code { font-size:13px; font-weight:900; letter-spacing:1px; color:#fff; }
   .drs-header .lbl { margin-left:auto; font-size:9px; font-weight:900; letter-spacing:1.5px; color:#888; text-transform:uppercase; }
   .drs-body { background:#0a0a0a; padding:14px 12px; text-align:center; display:flex; flex-direction:column; gap:4px; }
@@ -222,7 +285,7 @@
   .sc-banner.formation .sc-fia      { border-left-color: #22c55e; }
   .sc-banner.formation              { animation: none; }
 
-  .pit-window { position:absolute; top:58px; right:16px; z-index:14; width:178px; display:none; flex-direction:column; border-radius:4px; overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,.8); font-family:'Titillium Web','Segoe UI',sans-serif; animation:pitIn .25s ease both; }
+  .pit-window { position:absolute; top:108px; right:16px; z-index:40; width:178px; display:none; flex-direction:column; border-radius:4px; overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,.8); font-family:'Titillium Web','Segoe UI',sans-serif; animation:pitIn .25s ease both; }
   .pit-window.on { display:flex; }
   @keyframes pitIn { from { opacity:0; transform: translateY(-6px); } to { opacity:1; transform: translateY(0); } }
   .pit-window .pw-hdr { background:#e10600; color:#fff; text-align:center; font-size:10px; font-weight:800; letter-spacing:2.5px; text-transform:uppercase; padding:5px 0 4px; }
@@ -317,9 +380,99 @@
       <div class="blk big" id="sTime">--:--:--</div>
       <div class="blk"><span class="w-icon" id="sWeatherIcon">☀️</span><span class="w-temp" id="sTempA">—°C</span></div>
       <div class="blk"><span class="lbl">Restante</span><span class="val" id="sTimeLeft">—</span></div>
-      <div class="blk"><span class="w-icon">💧</span><span class="val" id="sRain">—%</span></div>
+      <div class="blk">
+        <button class="weather-trigger w-icon" id="weatherForecastTrigger" type="button" aria-label="Mostrar previsão do tempo" aria-controls="weatherForecastPopup" aria-expanded="false">💧</button>
+        <span class="val" id="sRain">—%</span>
+      </div>
+      <div class="blk" style="padding:0 10px;">
+        <button class="weather-trigger w-icon" id="settingsTrigger" type="button" title="Configurações de áudio" aria-label="Configurações" aria-controls="settingsPopup" aria-expanded="false">⚙️</button>
+      </div>
       <div class="spacer"></div>
       <div class="blk"><span class="lbl">TRACK</span><span class="val" id="sTempP">—°C</span></div>
+    </div>
+    <div class="weather-popover" id="weatherForecastPopup" role="dialog" aria-label="Condições do tempo">
+      <div class="weather-popover-title">WEATHER CONDITIONS<button class="weather-popover-close" id="weatherForecastClose" type="button" aria-label="Fechar">×</button></div>
+      <div class="weather-forecast-grid">
+        <div class="weather-forecast-col" data-weather-minute="0"><div class="weather-forecast-time">NOW</div><div class="weather-forecast-data"><span class="weather-forecast-pct">—</span><span class="weather-forecast-condition">—</span></div></div>
+        <div class="weather-forecast-col" data-weather-minute="5"><div class="weather-forecast-time">5 MINUTES</div><div class="weather-forecast-data"><span class="weather-forecast-pct">—</span><span class="weather-forecast-condition">—</span></div></div>
+        <div class="weather-forecast-col" data-weather-minute="10"><div class="weather-forecast-time">10 MINUTES</div><div class="weather-forecast-data"><span class="weather-forecast-pct">—</span><span class="weather-forecast-condition">—</span></div></div>
+        <div class="weather-forecast-col" data-weather-minute="15"><div class="weather-forecast-time">15 MINUTES</div><div class="weather-forecast-data"><span class="weather-forecast-pct">—</span><span class="weather-forecast-condition">—</span></div></div>
+        <div class="weather-forecast-col" data-weather-minute="30"><div class="weather-forecast-time">30 MINUTES</div><div class="weather-forecast-data"><span class="weather-forecast-pct">—</span><span class="weather-forecast-condition">—</span></div></div>
+      </div>
+    </div>
+    <div class="weather-popover settings-popover" id="settingsPopup" role="dialog" aria-label="Configurações do Rádio">
+      <div class="weather-popover-title">📻 RÁDIO DO ENGENHEIRO<button class="weather-popover-close" id="settingsClose" type="button" aria-label="Fechar">×</button></div>
+      <div class="settings-body">
+        <label class="settings-row"><span>Ativar rádio por voz</span><input type="checkbox" id="cfgRadioEnabled"></label>
+        <label class="settings-row"><span>Escuta contínua ("Rádio" / "Engenheiro")</span><input type="checkbox" id="cfgRadioHandsFree"></label>
+        <div class="settings-status">Escuta contínua usa o microfone do navegador. Chave Gemini: configure no servidor.</div>
+        <label class="settings-row">
+          <span>Falar a cada (cadência)</span>
+          <select id="cfgRadioCadence" class="settings-select">
+            <option value="events">Só eventos</option>
+            <option value="lap_1">Toda volta (1 volta)</option>
+            <option value="lap_2">A cada 2 voltas</option>
+            <option value="lap_3">A cada 3 voltas</option>
+            <option value="lap_5">A cada 5 voltas</option>
+            <option value="sec_30">A cada 30 segundos</option>
+            <option value="sec_60">A cada 1 minuto</option>
+            <option value="sec_120">A cada 2 minutos</option>
+          </select>
+        </label>
+        <label class="settings-row"><span>Ritmo da voz (<b id="cfgRadioRateVal">1.05×</b>)</span><input type="range" id="cfgRadioRate" min="0.8" max="1.4" step="0.05" value="1.05"></label>
+        <label class="settings-row"><span>Volume (<b id="cfgRainVolVal">65%</b>)</span><input type="range" id="cfgRainVol" min="0" max="100" step="5" value="65"></label>
+
+        <div class="settings-sep"></div>
+        <div class="settings-sec-lbl"><span>Fala personalizada</span><button type="button" class="cfg-mini-btn" id="cfgResetTemplate">Restaurar padrão</button></div>
+        <textarea id="cfgRadioTemplate" class="settings-textarea" placeholder="Ex: {piloto} em P{pos}. Mais rápido da pista é {mais_rapido} com {melhor_tempo}."></textarea>
+        <div class="cfg-chips" id="cfgTemplateChips">
+          <button type="button" class="cfg-chip" data-tag="{mais_rapido}">+ Mais rápido</button>
+          <button type="button" class="cfg-chip" data-tag="{melhor_tempo}">+ Melhor tempo</button>
+          <button type="button" class="cfg-chip" data-tag="{piloto}">+ Piloto</button>
+          <button type="button" class="cfg-chip" data-tag="{pos}">+ Posição</button>
+          <button type="button" class="cfg-chip" data-tag="{pneu}">+ Pneu</button>
+          <button type="button" class="cfg-chip" data-tag="{desgaste}">+ Desgaste</button>
+          <button type="button" class="cfg-chip" data-tag="{bateria}">+ Bateria</button>
+          <button type="button" class="cfg-chip" data-tag="{frente}">+ Frente</button>
+          <button type="button" class="cfg-chip" data-tag="{atras}">+ Atrás</button>
+          <button type="button" class="cfg-chip" data-tag="{chuva}">+ Chuva</button>
+          <button type="button" class="cfg-chip" data-tag="{volta}">+ Volta</button>
+        </div>
+
+        <div class="settings-sep"></div>
+        <div class="settings-sec-lbl">
+          <span id="cfgDriversLabel">Pilotos específicos (Auto: clicado/P1)</span>
+          <button type="button" class="cfg-mini-btn" id="cfgClearDrivers">Usar Auto</button>
+        </div>
+        <div class="cfg-drivers-box" id="cfgDriversList"><span style="color:#666;font-size:10px;">Aguardando pilotos da sessão...</span></div>
+
+        <div class="settings-sep"></div>
+        <div class="settings-sec-lbl"><span>Alertas automáticos</span></div>
+        <div class="cfg-events-grid">
+          <label><input type="checkbox" id="cfgEvtFastest"> Volta + rápida</label>
+          <label><input type="checkbox" id="cfgEvtTyres"> Pneus e danos</label>
+          <label><input type="checkbox" id="cfgEvtBattles"> Gaps e DRS</label>
+          <label><input type="checkbox" id="cfgEvtRace"> Clima, Pit e SC</label>
+        </div>
+        <label class="settings-row"><span>Bip / estática de rádio F1</span><input type="checkbox" id="cfgRadioSquelch"></label>
+        <label class="settings-row"><span>Voz</span><select id="cfgRadioVoice" class="settings-select"><option value="">Automática (PT-BR)</option></select></label>
+
+        <div class="settings-footer">
+          <span class="settings-status" id="cfgAudioStatus">Clique na tela p/ liberar</span>
+          <div class="settings-actions">
+            <button type="button" class="settings-test-btn" id="cfgTestRadio" title="Ouvir resumo local (atalho: R)">📻 Falar agora</button>
+            <button type="button" class="settings-test-btn" id="cfgMicTalkBtn" title="Gravar pergunta de voz (atalho: V)">🎤 Falar (V)</button>
+          </div>
+        </div>
+        <div class="settings-status" id="cfgMicHeard" aria-live="polite">Diga "Rádio" para fazer uma pergunta.</div>
+      </div>
+    </div>
+    <div class="team-radio-hud" id="teamRadioHud" aria-live="polite">
+      <div class="tr-hdr">
+        <div class="tr-driver"><span id="trDriverCode">BOX</span><span class="tr-tag">TEAM RADIO</span></div>
+        <div class="tr-wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+      </div>
+      <div class="tr-msg" id="trMsg">Rádio conectado.</div>
     </div>
 
     <div class="sc-banner" id="scBanner">
@@ -372,7 +525,7 @@
 
     <div class="side-panel" id="drsPanel">
       <div class="drs-header">
-        <span class="bar" id="drsBar"></span>
+        <span class="drs-bar" id="drsBar"></span>
         <span class="code" id="drsCode">---</span>
         <span class="lbl">DRS</span>
       </div>
@@ -444,6 +597,7 @@ const state = {
   escala: 1, offsetX: 0, offsetY: 0,
   pista: null, pistaKey: null,
   tracado: [], ultimoLid: null,
+  tracadoDirty: false, tracadoRevision: 0,
   recording: true,
   voltaCompleta: false,
   pilotos: [], sessao: {},
@@ -468,9 +622,18 @@ let _liveClock = {
 };
 
 const RASTRO_MIN = 0.5;
-const RASTRO_MAX = 40;
+const RASTRO_MAX = 140;
 const PONTOS_POR_SEGMENTO = 5000;
+const MIN_PONTOS_VOLTA = 120;
+const MIN_DISTANCIA_VOLTA = 1500;
+const ERS_LIVE_MAX_SAMPLES = 180 * 10;
 const LS_KEY = "f1_track_layouts_v1";
+
+function countTrailPoints(segments) {
+  return Array.isArray(segments)
+    ? segments.reduce((total, segment) => total + (Array.isArray(segment) ? segment.length : 0), 0)
+    : 0;
+}
 
 const CLICK_THRESHOLD  = 8;
 const CLICK_DURACAO_MAX = 500;
@@ -557,25 +720,43 @@ const API_BASE = "/api/tracados";
 
 async function ls_load(track) {
   if (!track) return [];
+  let backendSegments = [];
+
   try {
     const r = await fetch(`${API_BASE}/${encodeURIComponent(track)}`, { cache: "no-store" });
     if (r.ok) {
       const j = await r.json();
       if (j.ok && Array.isArray(j.segmentos) && j.segmentos.length) {
-        try { localStorage.setItem(LS_KEY + "::" + track, JSON.stringify(j.segmentos)); } catch {}
-        return j.segmentos;
+        backendSegments = j.segmentos.filter(s => Array.isArray(s) && s.length > 0);
       }
     }
   } catch (e) {
     console.warn("ls_load: backend indisponível, caindo no localStorage", e);
   }
 
+  let localData = { updated_at: 0, segmentos: [] };
   try {
     const raw = localStorage.getItem(LS_KEY + "::" + track);
-    if (!raw) return [];
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr.filter(s => Array.isArray(s) && s.length > 0) : [];
-  } catch { return []; }
+    if (raw) {
+      const arr = JSON.parse(raw);
+      const segmentos = Array.isArray(arr) ? arr : arr?.segmentos;
+      localData = {
+        updated_at: Number(arr?.updated_at) || 0,
+        segmentos: Array.isArray(segmentos) ? segmentos.filter(s => Array.isArray(s) && s.length > 0) : [],
+      };
+    }
+  } catch { localData = { updated_at: 0, segmentos: [] }; }
+
+  if (countTrailPoints(backendSegments) > 0) {
+    try {
+      localStorage.setItem(LS_KEY + "::" + track, JSON.stringify({
+        updated_at: Date.now(),
+        segmentos: backendSegments,
+      }));
+    } catch {}
+    return backendSegments;
+  }
+  return localData.segmentos;
 }
 
 function ls_save(track, segmentos) {
@@ -584,9 +765,12 @@ function ls_save(track, segmentos) {
   const finais = dados.length > 300 ? dados.slice(-300) : dados;
 
   try {
-    localStorage.setItem(LS_KEY + "::" + track, JSON.stringify(finais));
+    localStorage.setItem(LS_KEY + "::" + track, JSON.stringify({
+      updated_at: Date.now(),
+      segmentos: finais,
+    }));
   } catch (e) { console.warn("ls_save localStorage:", e); }
-  salvarNoBackendDebounced(track, finais, state.pista);
+  salvarNoBackendDebounced(track, finais, state.pista, state.tracadoRevision);
 }
 
 let _saveTimer     = null;
@@ -594,29 +778,31 @@ let _saveAgendado  = false;
 let _ultimoTrack   = null;
 let _ultimosSegmentos = null;
 let _ultimoNome    = null;
+let _ultimaRevisionSalva = null;
 
-function salvarNoBackendDebounced(track, segmentos, nomePista) {
+function salvarNoBackendDebounced(track, segmentos, nomePista, revision) {
   _ultimoTrack       = track;
   _ultimosSegmentos  = segmentos;
   _ultimoNome        = nomePista || track;
+  _ultimaRevisionSalva = revision;
 
   if (_saveAgendado) return;
   _saveAgendado = true;
 
   _saveTimer = setTimeout(() => {
     _saveAgendado = false;
-    _enviarParaBackend(_ultimoTrack, _ultimosSegmentos, _ultimoNome);
-  }, 5000);
+    _enviarParaBackend(_ultimoTrack, _ultimosSegmentos, _ultimoNome, _ultimaRevisionSalva);
+  }, 2000);
 }
 
 function forcarSaveImediato() {
   if (!_ultimoTrack || !_ultimosSegmentos) return;
   clearTimeout(_saveTimer);
   _saveAgendado = false;
-  _enviarParaBackend(_ultimoTrack, _ultimosSegmentos, _ultimoNome);
+  _enviarParaBackend(_ultimoTrack, _ultimosSegmentos, _ultimoNome, _ultimaRevisionSalva);
 }
 
-async function _enviarParaBackend(track, segmentos, nomePista) {
+async function _enviarParaBackend(track, segmentos, nomePista, revision) {
   if (!track || !segmentos) return;
   try {
     const r = await fetch(`${API_BASE}/${encodeURIComponent(track)}`, {
@@ -625,11 +811,15 @@ async function _enviarParaBackend(track, segmentos, nomePista) {
       body: JSON.stringify({
         nome_pista: nomePista || track,
         segmentos: segmentos,
+        updated_at: Date.now(),
       }),
     });
     if (r.ok) {
       const j = await r.json();
       console.log(`💾 ${track}: ${j.segmentos} seg, ${j.bytes} bytes`);
+      if (track === state.pistaKey && revision === state.tracadoRevision) {
+        state.tracadoDirty = false;
+      }
     }
   } catch (e) {
     console.warn("_enviarParaBackend:", e);
@@ -637,17 +827,25 @@ async function _enviarParaBackend(track, segmentos, nomePista) {
 }
 
 window.addEventListener("beforeunload", () => {
-  if (!state.pistaKey || !state.tracado.length) return;
+  if (!state.tracadoDirty || !state.pistaKey || !state.tracado.length) return;
 
   const segs   = state.tracado.filter(s => Array.isArray(s) && s.length > 0);
   const finais = segs.length > 300 ? segs.slice(-300) : segs;
+  const updatedAt = Date.now();
 
   try {
-    localStorage.setItem(LS_KEY + "::" + state.pistaKey, JSON.stringify(finais));
+    localStorage.setItem(LS_KEY + "::" + state.pistaKey, JSON.stringify({
+      updated_at: updatedAt,
+      segmentos: finais,
+    }));
   } catch {}
 
   const url  = `${API_BASE}/${encodeURIComponent(state.pistaKey)}`;
-  const body = JSON.stringify({ nome_pista: state.pista || state.pistaKey, segmentos: finais });
+  const body = JSON.stringify({
+    nome_pista: state.pista || state.pistaKey,
+    segmentos: finais,
+    updated_at: updatedAt,
+  });
 
   try {
     const blob = new Blob([body], { type: "application/json" });
@@ -674,15 +872,27 @@ function ls_clear(track) {
 
 let _voltaInicioPonto = null;
 let _saiuDoInicio     = false;
+let _ultimaPosicaoVolta = null;
+let _pontosVolta = 0;
+let _distanciaVolta = 0;
 let _toastTimer       = null;
 let _toastOriginalText = null;
 
 function _detectarVoltaCompleta(x, z) {
   if (_voltaInicioPonto === null) {
     _voltaInicioPonto = { x, z };
+    _ultimaPosicaoVolta = { x, z };
     _saiuDoInicio = false;
     return false;
   }
+
+  const passo = Math.hypot(x - _ultimaPosicaoVolta.x, z - _ultimaPosicaoVolta.z);
+  _ultimaPosicaoVolta = { x, z };
+  if (passo >= RASTRO_MIN && passo <= RASTRO_MAX) {
+    _pontosVolta++;
+    _distanciaVolta += passo;
+  }
+  if (_pontosVolta < MIN_PONTOS_VOLTA || _distanciaVolta < MIN_DISTANCIA_VOLTA) return false;
 
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const seg of state.tracado) {
@@ -696,8 +906,8 @@ function _detectarVoltaCompleta(x, z) {
   if (!isFinite(minX)) return false;
 
   const diametro = Math.hypot(maxX - minX, maxZ - minZ) || 500;
-  const LIMIAR_SAIDA   = diametro * 0.30;
-  const LIMIAR_RETORNO = diametro * 0.05;
+  const LIMIAR_SAIDA   = Math.max(250, diametro * 0.30);
+  const LIMIAR_RETORNO = 35;
 
   const dist = Math.hypot(x - _voltaInicioPonto.x, z - _voltaInicioPonto.z);
 
@@ -706,6 +916,9 @@ function _detectarVoltaCompleta(x, z) {
   if (_saiuDoInicio && dist < LIMIAR_RETORNO) {
     _saiuDoInicio = false;
     _voltaInicioPonto = { x, z };
+    _ultimaPosicaoVolta = { x, z };
+    _pontosVolta = 0;
+    _distanciaVolta = 0;
     return true;
   }
   return false;
@@ -744,7 +957,13 @@ function push_ponto(x, z, speed) {
   const segs = state.tracado;
   if (!segs.length) segs.push([]);
   const seg = segs[segs.length - 1];
-  if (seg.length === 0) { seg.push({ x, z, speed }); _invalidarCacheTrail(); return; }
+  if (seg.length === 0) {
+    seg.push({ x, z, speed });
+    state.tracadoDirty = true;
+    state.tracadoRevision++;
+    _invalidarCacheTrail();
+    return;
+  }
   const last = seg[seg.length - 1];
   const d = Math.hypot(x - last.x, z - last.z);
   if (d < RASTRO_MIN) return;
@@ -755,6 +974,8 @@ function push_ponto(x, z, speed) {
     seg.push({ x, z, speed });
     if (seg.length > PONTOS_POR_SEGMENTO) segs.push(seg.slice(-1000));
   }
+  state.tracadoDirty = true;
+  state.tracadoRevision++;
   if (state.voltaCompleta && segs.length > 300) segs.shift();
 
   _invalidarCacheTrail();
@@ -845,6 +1066,22 @@ const INTERP_MAX = 300;
 
 const _posRender = new Map();
 const _posTarget = new Map();
+const _posLastSample = new Map();
+const _posJumpCandidate = new Map();
+
+function _distanciaPermitida(speedA, speedB, dt) {
+  const velocidade = Math.max(20, Number(speedA) || 0, Number(speedB) || 0);
+  return Math.max(8, velocidade * Math.min(1, Math.max(0.02, dt)) * 1.8 + 3);
+}
+
+function _resetInterpolacao() {
+  _posRender.clear();
+  _posTarget.clear();
+  _posLastSample.clear();
+  _posJumpCandidate.clear();
+  _ultimoFeed = 0;
+  _interpMs = 100;
+}
 
 function _feedInterpolacao(pilotos) {
   const now = performance.now();
@@ -858,7 +1095,41 @@ function _feedInterpolacao(pilotos) {
   _ultimoFeed = now;
 
   for (const p of pilotos) {
-    if (!p.has_pos) continue;
+    if (!p.has_pos || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
+
+    const speed = Number(p.speed_ms) || 0;
+    const anterior = _posLastSample.get(p.nome);
+    if (anterior && p.x === anterior.x && p.z === anterior.z) {
+      _posJumpCandidate.delete(p.nome);
+      continue;
+    }
+
+    if (anterior) {
+      const dt = (now - anterior.t) / 1000;
+      const distancia = Math.hypot(p.x - anterior.x, p.z - anterior.z);
+      if (distancia > _distanciaPermitida(anterior.speed, speed, dt)) {
+        const candidato = _posJumpCandidate.get(p.nome);
+        const candidatoDt = candidato ? (now - candidato.t) / 1000 : 0;
+        const candidatoProximo = candidato &&
+          now - candidato.t <= 750 &&
+          Math.hypot(p.x - candidato.x, p.z - candidato.z) <=
+            _distanciaPermitida(candidato.speed, speed, candidatoDt);
+
+        if (!candidatoProximo) {
+          _posJumpCandidate.set(p.nome, { x: p.x, z: p.z, speed, t: now });
+          continue;
+        }
+
+        _posJumpCandidate.delete(p.nome);
+        _posLastSample.set(p.nome, { x: p.x, z: p.z, speed, t: now });
+        _posTarget.delete(p.nome);
+        _posRender.set(p.nome, { x: p.x, z: p.z });
+        continue;
+      }
+    }
+
+    _posJumpCandidate.delete(p.nome);
+    _posLastSample.set(p.nome, { x: p.x, z: p.z, speed, t: now });
     const atual = _posRender.get(p.nome) || { x: p.x, z: p.z };
     _posTarget.set(p.nome, {
       fromX: atual.x, fromZ: atual.z,
@@ -1019,16 +1290,12 @@ function draw() {
 
   const pilotosComPos = state.pilotos.filter(p => p.has_pos);
   const trail = allTrailPoints();
-  
-  // NOVO: Incluir pontos de ERS na bounding box se estiver no modo ERS
-  const ptsBounding = [...trail, ...pilotosComPos];
-  if (state.modo === 'ers' && state.ersSamples.length > 0) {
-    ptsBounding.push(...state.ersSamples);
-  }
-
-  if (!ptsBounding.length) return;
-
   if (!_cacheBounds) {
+    const ptsBounding = [...trail, ...pilotosComPos];
+    if (state.modo === 'ers' && state.ersSamples.length > 0) {
+      ptsBounding.push(...state.ersSamples);
+    }
+    if (!ptsBounding.length) return;
     _cacheBounds = calcBounds(ptsBounding);
   }
   const b = _cacheBounds;
@@ -1456,6 +1723,1092 @@ function _setClassToggle(id, cls, on) {
   if (el) el.classList.toggle(cls, on);
 }
 
+function renderWeatherForecast(rows) {
+  const byMinute = new Map((Array.isArray(rows) ? rows : []).map(row => [Number(row.minutos), row]));
+  document.querySelectorAll('#weatherForecastPopup .weather-forecast-col').forEach(column => {
+    const forecast = byMinute.get(Number(column.dataset.weatherMinute));
+    const available = forecast && forecast.disponivel && Number.isFinite(Number(forecast.chuva));
+    const pct = column.querySelector('.weather-forecast-pct');
+    const condition = column.querySelector('.weather-forecast-condition');
+    column.classList.toggle('unavailable', !available);
+    pct.textContent = available ? `${Math.round(Number(forecast.chuva))}%` : '—';
+    condition.textContent = available
+      ? `${forecast.icone || ''} ${forecast.condicao || forecast.clima || ''}`.trim().toUpperCase()
+      : 'SEM PREVISÃO';
+    column.title = available ? forecast.clima : 'Sem amostra disponível para este horário';
+  });
+}
+
+const AUDIO_CFG_KEY = 'f1_radio_cfg_mapa_v2';
+const DEFAULT_RADIO_TEMPLATE =
+  '{piloto} em P{pos}, pneu {pneu} com {desgaste}% de desgaste. Mais rápido da pista é {mais_rapido} com {melhor_tempo}.';
+const RADIO_CADENCES = new Set(['events', 'lap_1', 'lap_2', 'lap_3', 'lap_5', 'sec_30', 'sec_60', 'sec_120']);
+
+function loadAudioCfg() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(AUDIO_CFG_KEY) || '{}');
+    return {
+      volume: Number.isFinite(Number(raw.volume)) ? Math.min(1, Math.max(0, Number(raw.volume))) : 0.65,
+      radioEnabled: typeof raw.radioEnabled === 'boolean' ? raw.radioEnabled : true,
+      radioSquelch: typeof raw.radioSquelch === 'boolean' ? raw.radioSquelch : true,
+      radioCadence: RADIO_CADENCES.has(raw.radioCadence) ? raw.radioCadence : 'lap_3',
+      radioRate: Number.isFinite(Number(raw.radioRate)) ? Math.min(1.4, Math.max(0.8, Number(raw.radioRate))) : 1.05,
+      radioTemplate: typeof raw.radioTemplate === 'string' && raw.radioTemplate.trim()
+        ? raw.radioTemplate
+        : DEFAULT_RADIO_TEMPLATE,
+      selectedDrivers: Array.isArray(raw.selectedDrivers)
+        ? raw.selectedDrivers.filter(name => typeof name === 'string' && name)
+        : [],
+      evtFastest: typeof raw.evtFastest === 'boolean' ? raw.evtFastest : true,
+      evtTyres: typeof raw.evtTyres === 'boolean' ? raw.evtTyres : true,
+      evtBattles: typeof raw.evtBattles === 'boolean' ? raw.evtBattles : true,
+      evtRace: typeof raw.evtRace === 'boolean' ? raw.evtRace : true,
+      radioHandsFree: typeof raw.radioHandsFree === 'boolean' ? raw.radioHandsFree : true,
+      radioVoiceURI: typeof raw.radioVoiceURI === 'string' ? raw.radioVoiceURI : '',
+    };
+  } catch {
+    return {
+      volume: 0.65, radioEnabled: true, radioSquelch: true, radioCadence: 'lap_3',
+      radioRate: 1.05, radioTemplate: DEFAULT_RADIO_TEMPLATE, selectedDrivers: [],
+      evtFastest: true, evtTyres: true, evtBattles: true, evtRace: true,
+      radioHandsFree: true, radioVoiceURI: '',
+    };
+  }
+}
+
+let audioCfg = loadAudioCfg();
+function saveAudioCfg() {
+  try {
+    localStorage.setItem(AUDIO_CFG_KEY, JSON.stringify(audioCfg));
+  } catch (error) {
+    console.warn('Não foi possível salvar configurações do rádio:', error);
+  }
+}
+
+let radioAudioContext = null;
+let radioAudioUnlocking = false;
+let radioSoundUnlocked = false;
+let radioAudioUnavailable = false;
+let speechRecError = '';
+
+function updateAudioStatusUI() {
+  const status = document.getElementById('cfgAudioStatus');
+  if (!status) return;
+  if (radioAudioUnavailable) {
+    status.textContent = 'Áudio indisponível';
+    status.classList.remove('ok');
+  } else if (speechRecError) {
+    status.textContent = speechRecError;
+    status.classList.remove('ok');
+  } else if (!('speechSynthesis' in window)) {
+    status.textContent = 'Voz indisponível';
+    status.classList.remove('ok');
+  } else if (radioSoundUnlocked) {
+    status.textContent = audioCfg.radioHandsFree ? 'Rádio + Mic ativos' : 'Rádio pronto';
+    status.classList.add('ok');
+  } else {
+    status.textContent = 'Clique na tela p/ liberar';
+    status.classList.remove('ok');
+  }
+}
+
+function playRadioSquelch(mode = 'open') {
+  if (!audioCfg.radioSquelch || audioCfg.volume <= 0 ||
+      !radioAudioContext || radioAudioContext.state !== 'running') return;
+
+  try {
+    const now = radioAudioContext.currentTime;
+    const duration = mode === 'open' ? 0.09 : 0.07;
+    const volume = Math.max(0.0002, 0.16 * audioCfg.volume);
+    const bufferSize = Math.floor(radioAudioContext.sampleRate * duration);
+    const buffer = radioAudioContext.createBuffer(1, bufferSize, radioAudioContext.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) samples[i] = Math.random() * 2 - 1;
+
+    const noise = radioAudioContext.createBufferSource();
+    noise.buffer = buffer;
+    const filter = radioAudioContext.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1750, now);
+    filter.Q.setValueAtTime(2.4, now);
+    const noiseGain = radioAudioContext.createGain();
+    noiseGain.gain.setValueAtTime(volume * 0.7, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(radioAudioContext.destination);
+    noise.start(now);
+
+    const tone = radioAudioContext.createOscillator();
+    const toneGain = radioAudioContext.createGain();
+    tone.type = 'triangle';
+    if (mode === 'open') {
+      tone.frequency.setValueAtTime(1180, now);
+      tone.frequency.setValueAtTime(1560, now + 0.055);
+    } else {
+      tone.frequency.setValueAtTime(1320, now);
+      tone.frequency.setValueAtTime(980, now + 0.045);
+    }
+    toneGain.gain.setValueAtTime(0.0001, now);
+    toneGain.gain.exponentialRampToValueAtTime(volume, now + 0.01);
+    toneGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+    tone.connect(toneGain);
+    toneGain.connect(radioAudioContext.destination);
+    tone.start(now);
+    tone.stop(now + 0.12);
+  } catch (error) {
+    console.warn('Não foi possível reproduzir o bip do rádio:', error);
+  }
+}
+
+async function unlockRadioAudio() {
+  if (radioSoundUnlocked || radioAudioUnlocking || radioAudioUnavailable) return;
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextConstructor) {
+    radioAudioUnavailable = true;
+    updateAudioStatusUI();
+    ['pointerdown', 'keydown', 'touchstart'].forEach(eventName =>
+      document.removeEventListener(eventName, unlockRadioAudio)
+    );
+    return;
+  }
+
+  radioAudioUnlocking = true;
+  try {
+    if (!radioAudioContext) radioAudioContext = new AudioContextConstructor();
+    await radioAudioContext.resume();
+    radioSoundUnlocked = true;
+    updateAudioStatusUI();
+    ['pointerdown', 'keydown', 'touchstart'].forEach(eventName =>
+      document.removeEventListener(eventName, unlockRadioAudio)
+    );
+  } catch (error) {
+    console.warn('Não foi possível habilitar o áudio do rádio:', error);
+    updateAudioStatusUI();
+  } finally {
+    radioAudioUnlocking = false;
+  }
+}
+
+['pointerdown', 'keydown', 'touchstart'].forEach(eventName =>
+  document.addEventListener(eventName, unlockRadioAudio)
+);
+
+const radioQueue = [];
+let radioBusy = false;
+let radioCurrentFinish = null;
+let radioHideTimer = null;
+
+function getPortugueseVoices() {
+  if (!('speechSynthesis' in window)) return [];
+  const voices = window.speechSynthesis.getVoices() || [];
+  const portuguese = voices.filter(voice => /^pt/i.test(voice.lang));
+  return portuguese.length ? portuguese : voices;
+}
+
+function populateRadioVoices() {
+  const select = document.getElementById('cfgRadioVoice');
+  if (!select) return;
+  select.textContent = '';
+  const automatic = document.createElement('option');
+  automatic.value = '';
+  automatic.textContent = 'Automática (PT-BR)';
+  select.appendChild(automatic);
+  const voices = getPortugueseVoices();
+  voices.forEach(voice => {
+    const option = document.createElement('option');
+    option.value = voice.voiceURI;
+    option.textContent = `${voice.name} (${voice.lang})`;
+    select.appendChild(option);
+  });
+  select.value = voices.some(voice => voice.voiceURI === audioCfg.radioVoiceURI)
+    ? audioCfg.radioVoiceURI
+    : '';
+}
+
+if ('speechSynthesis' in window) {
+  window.speechSynthesis.addEventListener?.('voiceschanged', populateRadioVoices);
+}
+
+function showRadioHud(driver, text) {
+  const hud = document.getElementById('teamRadioHud');
+  const code = document.getElementById('trDriverCode');
+  const message = document.getElementById('trMsg');
+  if (!hud || !code || !message) return;
+  clearTimeout(radioHideTimer);
+  hud.style.borderLeftColor = driver ? teamColor(driver.equipe, driver.cor) : '#e10600';
+  code.textContent = driver ? shortCode(driver.nome) : 'BOX';
+  message.textContent = text;
+  hud.classList.add('on');
+}
+
+function hideRadioHud(delay = 900) {
+  clearTimeout(radioHideTimer);
+  radioHideTimer = setTimeout(() => {
+    document.getElementById('teamRadioHud')?.classList.remove('on');
+  }, delay);
+}
+
+function speakEngineerRadio(text, driver = null, force = false) {
+  const message = String(text || '').trim();
+  if ((!force && !audioCfg.radioEnabled) || !message) return;
+  if (radioQueue.some(item => item.text === message)) return;
+  if (radioQueue.length >= 4) radioQueue.shift();
+  radioQueue.push({ text: message, driver });
+  processRadioQueue();
+}
+
+function processRadioQueue() {
+  if (radioBusy || !radioQueue.length) return;
+  radioBusy = true;
+  stopHandsFreeMic();
+  const { text, driver } = radioQueue.shift();
+  showRadioHud(driver, text);
+  playRadioSquelch('open');
+
+  let guard;
+  const finish = () => {
+    if (finish.done) return;
+    finish.done = true;
+    clearTimeout(guard);
+    radioCurrentFinish = null;
+    playRadioSquelch('close');
+    hideRadioHud(1100);
+    radioIgnoreSpeechUntil = Date.now() + 600;
+    radioBusy = false;
+    setTimeout(() => {
+      processRadioQueue();
+      if (!radioBusy) {
+        updateAudioStatusUI();
+        syncHandsFreeMic();
+      }
+    }, 250);
+  };
+  finish.done = false;
+  radioCurrentFinish = finish;
+
+  if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined' || audioCfg.volume <= 0) {
+    guard = setTimeout(finish, Math.max(2400, text.length * 65));
+    return;
+  }
+
+  try {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'pt-BR';
+    utterance.volume = audioCfg.volume;
+    utterance.rate = audioCfg.radioRate;
+    utterance.pitch = 1.02;
+    const voices = getPortugueseVoices();
+    const selectedVoice = voices.find(voice => voice.voiceURI === audioCfg.radioVoiceURI) ||
+      voices.find(voice => /pt-BR/i.test(voice.lang)) || voices[0];
+    if (selectedVoice) utterance.voice = selectedVoice;
+
+    guard = setTimeout(finish, Math.max(4500, (text.length * 95) / Math.max(0.8, audioCfg.radioRate)));
+    utterance.onend = finish;
+    utterance.onerror = event => {
+      console.warn('Falha ao reproduzir mensagem do rádio:', event.error || event.type);
+      finish();
+    };
+    window.speechSynthesis.speak(utterance);
+  } catch (error) {
+    console.warn('Não foi possível iniciar a voz do rádio:', error);
+    finish();
+  }
+}
+
+function getFastestDriverOnTrack(pilots) {
+  if (!Array.isArray(pilots) || !pilots.length) return null;
+  return [...pilots]
+    .filter(pilot => Number(pilot.best_lap) > 0)
+    .sort((a, b) => Number(a.best_lap) - Number(b.best_lap))[0] || null;
+}
+
+function getMonitoredDrivers(pilots) {
+  if (!Array.isArray(pilots) || !pilots.length) return [];
+  if (audioCfg.selectedDrivers.length) {
+    const selected = pilots
+      .filter(pilot => audioCfg.selectedDrivers.includes(pilot.nome))
+      .sort((a, b) => (a.posicao ?? 99) - (b.posicao ?? 99));
+    if (selected.length) return selected;
+  }
+  const clicked = state.selectedDriver && pilots.find(pilot => pilot.nome === state.selectedDriver);
+  if (clicked) return [clicked];
+  const leader = pilots.find(pilot => Number(pilot.posicao) === 1) || pilots[0];
+  return leader ? [leader] : [];
+}
+
+function formatCustomRadioText(template, pilot, pilots, session) {
+  const fastest = getFastestDriverOnTrack(pilots);
+  const position = Number(pilot?.posicao) || 0;
+  const ahead = position > 1 ? pilots.find(item => Number(item.posicao) === position - 1) : null;
+  const behind = position > 0 ? pilots.find(item => Number(item.posicao) === position + 1) : null;
+  const wear = Array.isArray(pilot?.tyre_wear) ? pilot.tyre_wear : [0, 0, 0, 0];
+  const maxWear = Math.round(Math.max(...wear.map(value => Number(value) || 0)));
+  const values = {
+    piloto: pilot ? shortCode(pilot.nome) : 'BOX',
+    pos: position > 0 ? String(position) : '-',
+    pneu: pilot?.tyre || 'padrão',
+    voltas_pneu: String(pilot?.tyre_age ?? 0),
+    desgaste: String(maxWear),
+    bateria: String(Math.round(Number(pilot?.ers_pct) || 0)),
+    volta: String(Number(pilot?.current_lap) || Number(session?.volta_atual) || 0),
+    mais_rapido: fastest ? shortCode(fastest.nome) : 'ninguém registrado',
+    melhor_tempo: fastest ? fmtTempo(fastest.best_lap) : 'sem tempo',
+    frente: ahead && Number(pilot?.interval) > 0
+      ? `${shortCode(ahead.nome)} a ${Number(pilot.interval).toFixed(1)} segundos`
+      : 'ninguém à frente',
+    atras: behind && Number(behind.interval) > 0
+      ? `${shortCode(behind.nome)} a ${Number(behind.interval).toFixed(1)} segundos`
+      : 'ninguém atrás',
+    chuva: `${Math.round(Number(session?.chance_chuva) || 0)}%`,
+  };
+  const text = String(template || DEFAULT_RADIO_TEMPLATE);
+  return text.replace(/\{([a-z_]+)\}/gi, (match, key) =>
+    Object.prototype.hasOwnProperty.call(values, key.toLowerCase())
+      ? values[key.toLowerCase()]
+      : match
+  ).trim();
+}
+
+function speakEngineerStatus(force = true, topic = 'custom') {
+  const targets = getMonitoredDrivers(state.pilotos);
+  if (!targets.length) {
+    speakEngineerRadio('Rádio conectado. Aguardando telemetria da sessão.', null, force);
+    return;
+  }
+  if (topic === 'fastest') {
+    const fastest = getFastestDriverOnTrack(state.pilotos);
+    speakEngineerRadio(
+      fastest
+        ? `O mais rápido da pista é ${shortCode(fastest.nome)} com ${fmtTempo(fastest.best_lap)}.`
+        : 'Ainda não há volta rápida registrada na sessão.',
+      fastest || targets[0],
+      force
+    );
+    return;
+  }
+
+  targets.forEach(pilot => {
+    const code = shortCode(pilot.nome);
+    const position = pilot.posicao ?? '-';
+    const tyreWear = Array.isArray(pilot.tyre_wear) ? pilot.tyre_wear : [0, 0, 0, 0];
+    const wear = Math.round(Math.max(...tyreWear.map(value => Number(value) || 0)));
+    if (topic === 'tyres') {
+      speakEngineerRadio(`${code} com pneu ${pilot.tyre || 'padrão'}, ${pilot.tyre_age ?? 0} voltas e ${wear}% de desgaste.`, pilot, force);
+    } else if (topic === 'weather') {
+      const chance = Math.round(Number(state.sessao?.chance_chuva) || 0);
+      const forecast = Array.isArray(state.sessao?.previsao_clima) ? state.sessao.previsao_clima : [];
+      const next = forecast.find(row => Number(row.minutos) === 5) || forecast.find(row => Number(row.minutos) === 10);
+      const nextText = next?.disponivel ? ` Previsão em ${next.minutos} minutos: ${next.condicao || next.clima}.` : '';
+      speakEngineerRadio(`Chance de chuva atual em ${chance}%.${nextText}`, pilot, force);
+    } else if (topic === 'ers') {
+      speakEngineerRadio(`Bateria ERS de ${code} em ${Math.round(Number(pilot.ers_pct) || 0)}%.`, pilot, force);
+    } else if (topic === 'gap') {
+      const ahead = state.pilotos.find(item => Number(item.posicao) === Number(position) - 1);
+      const behind = state.pilotos.find(item => Number(item.posicao) === Number(position) + 1);
+      const aheadText = ahead && Number(pilot.interval) > 0 ? `À frente, ${shortCode(ahead.nome)} a ${Number(pilot.interval).toFixed(1)} segundos.` : 'Liderando.';
+      const behindText = behind && Number(behind.interval) > 0 ? `Atrás, ${shortCode(behind.nome)} a ${Number(behind.interval).toFixed(1)} segundos.` : '';
+      speakEngineerRadio(`${code} em P${position}. ${aheadText} ${behindText}`.trim(), pilot, force);
+    } else if (topic === 'damage') {
+      const damage = _danoInfo(pilot);
+      speakEngineerRadio(
+        damage.nivel > 0 ? `${code}: dano em ${damage.pecaNome} com ${Math.round(damage.pecaVal)}%.` : `${code}: carro sem danos relevantes.`,
+        pilot,
+        force
+      );
+    } else {
+      speakEngineerRadio(
+        formatCustomRadioText(audioCfg.radioTemplate, pilot, state.pilotos, state.sessao),
+        pilot,
+        force
+      );
+    }
+  });
+}
+
+let lastDriversListHash = '';
+function syncRadioDriverList(pilots) {
+  const box = document.getElementById('cfgDriversList');
+  const label = document.getElementById('cfgDriversLabel');
+  if (!box) return;
+  if (label) {
+    label.textContent = audioCfg.selectedDrivers.length
+      ? `Pilotos selecionados (${audioCfg.selectedDrivers.length})`
+      : 'Pilotos específicos (Auto: clicado/P1)';
+  }
+  if (!Array.isArray(pilots) || !pilots.length) {
+    lastDriversListHash = '';
+    box.textContent = 'Aguardando pilotos da sessão...';
+    return;
+  }
+
+  const ordered = [...pilots].sort((a, b) => (a.posicao ?? 99) - (b.posicao ?? 99));
+  const hash = ordered.map(pilot => `${pilot.nome}:${pilot.posicao}`).join('|') +
+    '::' + audioCfg.selectedDrivers.join(',');
+  if (hash === lastDriversListHash) return;
+  lastDriversListHash = hash;
+
+  const fragment = document.createDocumentFragment();
+  ordered.forEach(pilot => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `cfg-driver-chip${audioCfg.selectedDrivers.includes(pilot.nome) ? ' on' : ''}`;
+    button.dataset.driver = pilot.nome || '';
+    button.title = pilot.nome || '';
+    const dot = document.createElement('span');
+    dot.className = 'cfg-driver-dot';
+    dot.style.backgroundColor = teamColor(pilot.equipe, pilot.cor);
+    button.appendChild(dot);
+    button.appendChild(document.createTextNode(`P${pilot.posicao ?? '-'} ${shortCode(pilot.nome)}`));
+    button.addEventListener('click', () => {
+      const index = audioCfg.selectedDrivers.indexOf(pilot.nome);
+      if (index >= 0) audioCfg.selectedDrivers.splice(index, 1);
+      else audioCfg.selectedDrivers.push(pilot.nome);
+      saveAudioCfg();
+      lastDriversListHash = '';
+      syncRadioDriverList(state.pilotos);
+    });
+    fragment.appendChild(button);
+  });
+  box.replaceChildren(fragment);
+}
+
+const radioMemory = {
+  sessionKey: '', lastReportLap: 0, lastReportTs: 0, fastestDriver: '', fastestTime: 0,
+  scStatus: '', pitOpenLap: 0, rainSoonAt: 0, rainNowAt: 0, finalLapSpoken: false,
+  perDriver: new Map(),
+};
+
+function getRadioDriverMemory(name) {
+  if (!radioMemory.perDriver.has(name)) {
+    radioMemory.perDriver.set(name, { wearLevel: 0, damageLevel: 0, penSeconds: 0, wasInPit: false, drsAlertAt: 0 });
+  }
+  return radioMemory.perDriver.get(name);
+}
+
+function updateEngineerRadio(session, pilots) {
+  syncRadioDriverList(pilots);
+  if (!audioCfg.radioEnabled || !Array.isArray(pilots)) return;
+
+  const sessionKey = String(session.sessao_id || session.session_id || session.id ||
+    `${session.nome_pista || ''}|${session.tipo_sessao || ''}`);
+  if (sessionKey !== radioMemory.sessionKey) {
+    radioMemory.sessionKey = sessionKey;
+    radioMemory.lastReportLap = 0;
+    radioMemory.lastReportTs = Date.now();
+    radioMemory.fastestDriver = '';
+    radioMemory.fastestTime = 0;
+    radioMemory.scStatus = '';
+    radioMemory.pitOpenLap = 0;
+    radioMemory.rainSoonAt = 0;
+    radioMemory.rainNowAt = 0;
+    radioMemory.finalLapSpoken = false;
+    radioMemory.perDriver.clear();
+  }
+
+  const targets = getMonitoredDrivers(pilots);
+  const primary = targets[0] || null;
+  const now = Date.now();
+
+  if (audioCfg.evtFastest) {
+    const fastest = getFastestDriverOnTrack(pilots);
+    if (fastest) {
+      const time = Number(fastest.best_lap) || 0;
+      if (!radioMemory.fastestTime && time > 0) {
+        radioMemory.fastestDriver = fastest.nome;
+        radioMemory.fastestTime = time;
+      } else if (time > 0 && time < radioMemory.fastestTime - 0.005) {
+        radioMemory.fastestDriver = fastest.nome;
+        radioMemory.fastestTime = time;
+        speakEngineerRadio(`Nova volta mais rápida da pista: ${shortCode(fastest.nome)} com ${fmtTempo(time)}.`, fastest);
+      }
+    }
+  }
+
+  if (audioCfg.evtRace) {
+    const sc = String(session.sc_status || '').trim();
+    const flag = flagName(session.bandeira || '');
+    const status = /vermelh/i.test(flag) ? 'RED' : sc;
+    if (status && status !== 'Nenhum' && status !== radioMemory.scStatus) {
+      radioMemory.scStatus = status;
+      if (status === 'RED') speakEngineerRadio('Bandeira vermelha na pista. Sessão interrompida.', primary);
+      else if (/Safety Car Completo/i.test(status)) speakEngineerRadio('Atenção, Safety Car na pista. Controle o delta.', primary);
+      else if (/Safety Car Virtual/i.test(status)) speakEngineerRadio('Virtual Safety Car ativado. Mantenha o ritmo de delta.', primary);
+    } else if (!status || status === 'Nenhum') {
+      radioMemory.scStatus = '';
+    }
+
+    const forecast = Array.isArray(session.previsao_clima) ? session.previsao_clima : [];
+    const currentWeather = forecast.find(row => Number(row.minutos) === 0);
+    const nextWeather = forecast.find(row => Number(row.minutos) === 5) ||
+      forecast.find(row => Number(row.minutos) === 10);
+    if (currentWeather?.disponivel && Number(currentWeather.codigo) >= 4 && now - radioMemory.rainNowAt > 120000) {
+      radioMemory.rainNowAt = now;
+      speakEngineerRadio('Chuva forte na pista agora. Avalie parada para pneus de chuva.', primary);
+    } else if (
+      nextWeather?.disponivel && Number(nextWeather.codigo) >= 3 &&
+      (!currentWeather || Number(currentWeather.codigo) < 3) && now - radioMemory.rainSoonAt > 120000
+    ) {
+      radioMemory.rainSoonAt = now;
+      speakEngineerRadio('Radar indica chuva chegando nos próximos minutos.', primary);
+    }
+
+    const idealLap = Number(session.pit_ideal_lap) || 0;
+    const latestLap = Number(session.pit_latest_lap) || 0;
+    const lapNow = Number(session.volta_atual) || 0;
+    if (idealLap > 0 && latestLap > 0 && lapNow >= idealLap && lapNow <= latestLap && radioMemory.pitOpenLap !== idealLap) {
+      radioMemory.pitOpenLap = idealLap;
+      speakEngineerRadio(`Janela de pit aberta agora, entre as voltas ${idealLap} e ${latestLap}.`, primary);
+    }
+    const totalLaps = Number(session.total_voltas) || 0;
+    if (totalLaps > 1 && lapNow === totalLaps && !radioMemory.finalLapSpoken) {
+      radioMemory.finalLapSpoken = true;
+      speakEngineerRadio('Última volta da corrida.', primary);
+    }
+  }
+
+  if (!targets.length) return;
+  const cadence = audioCfg.radioCadence;
+  const referenceLap = Number(primary?.current_lap) || Number(session.volta_atual) || 0;
+  if (cadence.startsWith('lap_')) {
+    const step = Number(cadence.split('_')[1]) || 0;
+    if (step > 0 && referenceLap > 1 && referenceLap !== radioMemory.lastReportLap && referenceLap % step === 0) {
+      radioMemory.lastReportLap = referenceLap;
+      speakEngineerStatus(false, 'custom');
+    }
+  } else if (cadence.startsWith('sec_')) {
+    const seconds = Number(cadence.split('_')[1]) || 0;
+    if (seconds > 0 && now - radioMemory.lastReportTs >= seconds * 1000) {
+      radioMemory.lastReportTs = now;
+      speakEngineerStatus(false, 'custom');
+    }
+  }
+
+  const prefixNeeded = targets.length > 1;
+  targets.forEach(target => {
+    const memory = getRadioDriverMemory(target.nome);
+    const prefix = prefixNeeded ? `${shortCode(target.nome)}: ` : '';
+    const currentLap = Number(target.current_lap) || referenceLap;
+    const inPit = Boolean(target.is_pit || target.pit);
+
+    if (audioCfg.evtRace && memory.wasInPit && !inPit) {
+      speakEngineerRadio(`${prefix}saiu do box com pneu ${target.tyre || 'novo'} em P${target.posicao ?? '-'}.`, target);
+    }
+    memory.wasInPit = inPit;
+
+    if (audioCfg.evtBattles && !inPit && currentLap > 2 && now - memory.drsAlertAt > 45000) {
+      const gapAhead = Number(target.interval);
+      const behind = pilots.find(pilot => Number(pilot.posicao) === (Number(target.posicao) || 0) + 1);
+      const gapBehind = behind ? Number(behind.interval) : NaN;
+      if (Number.isFinite(gapAhead) && gapAhead > 0 && gapAhead <= 1) {
+        memory.drsAlertAt = now;
+        const ahead = pilots.find(pilot => Number(pilot.posicao) === Number(target.posicao) - 1);
+        speakEngineerRadio(`${prefix}a ${gapAhead.toFixed(1)}s de ${shortCode(ahead?.nome || 'rival')}, janela de DRS.`, target);
+      } else if (Number.isFinite(gapBehind) && gapBehind > 0 && gapBehind <= 0.8) {
+        memory.drsAlertAt = now;
+        speakEngineerRadio(`${prefix}${shortCode(behind.nome)} encostou a ${gapBehind.toFixed(1)}s atrás.`, target);
+      }
+    }
+
+    if (audioCfg.evtTyres) {
+      const wear = Array.isArray(target.tyre_wear) ? target.tyre_wear : [0, 0, 0, 0];
+      const maxWear = Math.max(...wear.map(value => Number(value) || 0));
+      const wearLevel = maxWear >= 80 ? 2 : maxWear >= 65 ? 1 : 0;
+      if (wearLevel > memory.wearLevel) {
+        memory.wearLevel = wearLevel;
+        speakEngineerRadio(
+          wearLevel === 2
+            ? `${prefix}pneus em estado crítico com ${Math.round(maxWear)}% de desgaste.`
+            : `${prefix}desgaste de pneus em ${Math.round(maxWear)}%.`,
+          target
+        );
+      } else if (!wearLevel) {
+        memory.wearLevel = 0;
+      }
+
+      const damage = _danoInfo(target);
+      if (damage.nivel >= 2 && memory.damageLevel < 2) {
+        memory.damageLevel = damage.nivel;
+        speakEngineerRadio(`${prefix}dano detectado em ${damage.pecaNome}.`, target);
+      } else if (!damage.nivel) {
+        memory.damageLevel = 0;
+      }
+    }
+
+    if (audioCfg.evtRace) {
+      const penalty = Number(target.penalties_time) || 0;
+      if (penalty > memory.penSeconds) {
+        const added = penalty - memory.penSeconds;
+        memory.penSeconds = penalty;
+        speakEngineerRadio(`${prefix}penalidade de ${added} segundos.`, target);
+      }
+    }
+  });
+}
+
+let speechRecognition = null;
+let radioFollowUpUntil = 0;
+let radioIgnoreSpeechUntil = 0;
+let geminiBusy = false;
+let geminiRecorder = null;
+let geminiChunks = [];
+let geminiRecorderStopTimer = null;
+let radioPttKeyDown = false;
+let radioPttStopPending = false;
+
+function getRadioFocusDriver() {
+  const selected = state.selectedDriver &&
+    state.pilotos.find(pilot => pilot.nome === state.selectedDriver);
+  return selected || getMonitoredDrivers(state.pilotos)[0] || null;
+}
+
+function setMicDiagnostic(message, ok = false) {
+  const status = document.getElementById('cfgAudioStatus');
+  if (!status) return;
+  status.textContent = message;
+  status.classList.toggle('ok', ok);
+}
+
+function processHandsFreeTranscript(transcript) {
+  const raw = String(transcript || '').trim();
+  if (!raw || radioBusy || geminiBusy || Date.now() < radioIgnoreSpeechUntil) return;
+
+  const heard = document.getElementById('cfgMicHeard');
+  if (Date.now() < radioFollowUpUntil) {
+    radioFollowUpUntil = 0;
+    const question = raw
+      .replace(/^\s*(?:(?:ei|o|al[oô])\s+)?(?:r[aá]dio|engenheiro)\b[,\s:!?-]*/i, '')
+      .trim() || raw;
+    if (heard) heard.textContent = `🗣️ "${question}"`;
+    void askGeminiTextQuestion(question);
+    return;
+  }
+
+  const normalized = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!/\b(radio|engenheiro)\b/.test(normalized)) return;
+
+  const match = raw.match(/(?:r[aá]dio|engenheiro)\b[,\s:!?-]*(.*)$/i);
+  const question = (match?.[1] || '').trim();
+  if (question.length >= 4) {
+    if (heard) heard.textContent = `🗣️ "${question}"`;
+    void askGeminiTextQuestion(question);
+    return;
+  }
+
+  radioFollowUpUntil = Date.now() + 7000;
+  playRadioSquelch('open');
+  if (heard) heard.textContent = '🔴 Canal aberto — faça sua pergunta...';
+  setMicDiagnostic('🔴 Canal aberto (fale agora)', true);
+  setTimeout(() => {
+    if (Date.now() >= radioFollowUpUntil && !geminiBusy) {
+      radioFollowUpUntil = 0;
+      updateAudioStatusUI();
+    }
+  }, 7100);
+}
+
+async function sendRadioPayloadToGemini(formData) {
+  if (geminiBusy) return;
+  geminiBusy = true;
+  stopHandsFreeMic();
+  setMicDiagnostic('🧠 Engenheiro analisando...', true);
+
+  let failureMessage = '';
+  const target = getRadioFocusDriver();
+  if (target?.nome) formData.append('piloto_foco', target.nome);
+
+  try {
+    const response = await fetch('/api/radio_gemini', { method: 'POST', body: formData });
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error('Resposta inválida do servidor');
+    }
+    if (!response.ok || !data.ok) {
+      throw new Error(data.erro || `Erro do servidor (${response.status})`);
+    }
+
+    const reply = String(data.reply || '').trim();
+    if (!reply) throw new Error('Gemini não retornou uma resposta');
+    const heard = document.getElementById('cfgMicHeard');
+    if (heard) heard.textContent = `📻 ${reply}`;
+    speakEngineerRadio(reply, target);
+  } catch (error) {
+    console.warn('Falha ao consultar o engenheiro Gemini:', error);
+    failureMessage = `⚠️ ${error.message || 'Falha de conexão com servidor'}`;
+  } finally {
+    geminiBusy = false;
+    if (!radioBusy) {
+      syncHandsFreeMic();
+      if (failureMessage) setMicDiagnostic(failureMessage);
+      else updateAudioStatusUI();
+    }
+  }
+}
+
+async function askGeminiTextQuestion(question) {
+  const text = String(question || '').trim();
+  if (!text) return;
+  const formData = new FormData();
+  formData.append('text', text);
+  await sendRadioPayloadToGemini(formData);
+}
+
+function stopHandsFreeMic() {
+  if (!speechRecognition) return;
+  const recognition = speechRecognition;
+  speechRecognition = null;
+  recognition.onresult = null;
+  recognition.onerror = null;
+  recognition.onend = null;
+  try { recognition.stop(); }
+  catch (error) { console.warn('Não foi possível parar a escuta do rádio:', error); }
+}
+
+function syncHandsFreeMic() {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!audioCfg.radioHandsFree || !audioCfg.radioEnabled) {
+    stopHandsFreeMic();
+    updateAudioStatusUI();
+    return;
+  }
+  if (!Recognition) {
+    speechRecError = 'Microfone não suportado';
+    audioCfg.radioHandsFree = false;
+    saveAudioCfg();
+    const control = document.getElementById('cfgRadioHandsFree');
+    if (control) control.checked = false;
+    updateAudioStatusUI();
+    return;
+  }
+  if (speechRecognition || geminiBusy || radioBusy ||
+      (geminiRecorder && geminiRecorder.state === 'recording')) return;
+
+  try {
+    const recognition = new Recognition();
+    recognition.lang = 'pt-BR';
+    recognition.continuous = true;
+    recognition.interimResults = false;
+    speechRecError = '';
+    recognition.onresult = event => {
+      if (radioBusy || geminiBusy || Date.now() < radioIgnoreSpeechUntil) return;
+      const result = event.results[event.results.length - 1];
+      if (!result || !result.isFinal) return;
+      processHandsFreeTranscript(result[0]?.transcript || '');
+    };
+    recognition.onerror = event => {
+      console.warn('Erro na escuta contínua do rádio:', event.error || event.type);
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        speechRecError = 'Microfone bloqueado';
+        audioCfg.radioHandsFree = false;
+        saveAudioCfg();
+        const control = document.getElementById('cfgRadioHandsFree');
+        if (control) control.checked = false;
+      }
+      updateAudioStatusUI();
+    };
+    recognition.onend = () => {
+      if (speechRecognition === recognition) speechRecognition = null;
+      if (audioCfg.radioHandsFree && audioCfg.radioEnabled && !speechRecError &&
+          !geminiBusy && !radioBusy) {
+        setTimeout(syncHandsFreeMic, 400);
+      }
+    };
+    speechRecognition = recognition;
+    recognition.start();
+    updateAudioStatusUI();
+  } catch (error) {
+    speechRecognition = null;
+    console.warn('Não foi possível iniciar a escuta contínua do rádio:', error);
+    speechRecError = 'Microfone indisponível';
+    audioCfg.radioHandsFree = false;
+    saveAudioCfg();
+    const control = document.getElementById('cfgRadioHandsFree');
+    if (control) control.checked = false;
+    updateAudioStatusUI();
+  }
+}
+
+function pickRadioAudioMime() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+  return candidates.find(type =>
+    typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(type)
+  ) || '';
+}
+
+async function startGeminiVoiceRecording(holdToTalk = false) {
+  if (geminiBusy || (geminiRecorder && geminiRecorder.state === 'recording')) return;
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    setMicDiagnostic('⚠️ Microfone indisponível neste navegador');
+    return;
+  }
+
+  stopHandsFreeMic();
+  let stream = null;
+  try {
+    await unlockRadioAudio();
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    geminiChunks = [];
+    const mimeType = pickRadioAudioMime();
+    const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    geminiRecorder = recorder;
+    recorder.ondataavailable = event => {
+      if (event.data && event.data.size > 0) geminiChunks.push(event.data);
+    };
+    recorder.onstop = async () => {
+      clearTimeout(geminiRecorderStopTimer);
+      stream.getTracks().forEach(track => track.stop());
+      if (geminiRecorder === recorder) geminiRecorder = null;
+      const button = document.getElementById('cfgMicTalkBtn');
+      if (button) {
+        button.classList.remove('recording');
+        button.setAttribute('aria-pressed', 'false');
+        button.textContent = '🎤 Falar (V)';
+      }
+
+      const finalType = recorder.mimeType || mimeType || 'audio/webm';
+      const extension = finalType.includes('mp4') ? 'mp4' : finalType.includes('ogg') ? 'ogg' : 'webm';
+      const blob = new Blob(geminiChunks, { type: finalType });
+      geminiChunks = [];
+      if (blob.size < 400) {
+        setMicDiagnostic('⚠️ Áudio muito curto, tente novamente');
+        syncHandsFreeMic();
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('audio', blob, `comando.${extension}`);
+      await sendRadioPayloadToGemini(formData);
+    };
+
+    recorder.start();
+    const button = document.getElementById('cfgMicTalkBtn');
+    if (button) {
+      button.classList.add('recording');
+      button.setAttribute('aria-pressed', 'true');
+      button.textContent = '⏹️ Enviar (V)';
+    }
+    setMicDiagnostic('🔴 Gravando... solte V para enviar', true);
+    geminiRecorderStopTimer = setTimeout(() => {
+      if (geminiRecorder && geminiRecorder.state === 'recording') {
+        geminiRecorder.stop();
+      }
+    }, 10000);
+    if (holdToTalk && radioPttStopPending) stopGeminiVoiceRecording();
+  } catch (error) {
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    geminiRecorder = null;
+    console.warn('Não foi possível gravar a pergunta para o rádio:', error);
+    setMicDiagnostic('🚫 Microfone bloqueado ou indisponível');
+    syncHandsFreeMic();
+  }
+}
+
+function stopGeminiVoiceRecording() {
+  if (geminiRecorder && geminiRecorder.state === 'recording') geminiRecorder.stop();
+}
+
+function initTopPopovers() {
+  const weatherTrigger = document.getElementById('weatherForecastTrigger');
+  const weatherPopup = document.getElementById('weatherForecastPopup');
+  const weatherClose = document.getElementById('weatherForecastClose');
+  const settingsTrigger = document.getElementById('settingsTrigger');
+  const settingsPopup = document.getElementById('settingsPopup');
+  const settingsClose = document.getElementById('settingsClose');
+
+  const setWeatherOpen = open => {
+    if (!weatherPopup || !weatherTrigger) return;
+    weatherPopup.classList.toggle('on', open);
+    weatherTrigger.setAttribute('aria-expanded', String(open));
+    if (open && settingsPopup) setSettingsOpen(false);
+  };
+  const setSettingsOpen = open => {
+    if (!settingsPopup || !settingsTrigger) return;
+    settingsPopup.classList.toggle('on', open);
+    settingsTrigger.setAttribute('aria-expanded', String(open));
+    if (open && weatherPopup) setWeatherOpen(false);
+  };
+  weatherTrigger?.addEventListener('click', event => {
+    event.stopPropagation();
+    setWeatherOpen(!weatherPopup.classList.contains('on'));
+  });
+  weatherClose?.addEventListener('click', () => setWeatherOpen(false));
+  weatherPopup?.addEventListener('click', event => event.stopPropagation());
+  settingsTrigger?.addEventListener('click', event => {
+    event.stopPropagation();
+    setSettingsOpen(!settingsPopup.classList.contains('on'));
+  });
+  settingsClose?.addEventListener('click', () => setSettingsOpen(false));
+  settingsPopup?.addEventListener('click', event => event.stopPropagation());
+
+  document.addEventListener('click', () => { setWeatherOpen(false); setSettingsOpen(false); });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      setWeatherOpen(false);
+      setSettingsOpen(false);
+    }
+    if (
+      event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
+      ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)
+    ) return;
+
+    if (event.key.toLowerCase() === 'v') {
+      event.preventDefault();
+      radioPttKeyDown = true;
+      radioPttStopPending = false;
+      void startGeminiVoiceRecording(true);
+      return;
+    }
+    if (event.key.toLowerCase() === 'r') {
+      unlockRadioAudio().then(() => speakEngineerStatus(true, 'custom'));
+    }
+  });
+  document.addEventListener('keyup', event => {
+    if (event.key.toLowerCase() !== 'v' || !radioPttKeyDown) return;
+    radioPttKeyDown = false;
+    if (geminiRecorder && geminiRecorder.state === 'recording') {
+      stopGeminiVoiceRecording();
+    } else {
+      radioPttStopPending = true;
+    }
+  });
+
+  const radioEnabled = document.getElementById('cfgRadioEnabled');
+  const cadence = document.getElementById('cfgRadioCadence');
+  const rate = document.getElementById('cfgRadioRate');
+  const rateLabel = document.getElementById('cfgRadioRateVal');
+  const volume = document.getElementById('cfgRainVol');
+  const volumeLabel = document.getElementById('cfgRainVolVal');
+  const template = document.getElementById('cfgRadioTemplate');
+  const resetTemplate = document.getElementById('cfgResetTemplate');
+  const clearDrivers = document.getElementById('cfgClearDrivers');
+  const voice = document.getElementById('cfgRadioVoice');
+  const testRadio = document.getElementById('cfgTestRadio');
+  const micTalk = document.getElementById('cfgMicTalkBtn');
+
+  if (radioEnabled) {
+    radioEnabled.checked = audioCfg.radioEnabled;
+    radioEnabled.addEventListener('change', async () => {
+      audioCfg.radioEnabled = radioEnabled.checked;
+      saveAudioCfg();
+      syncHandsFreeMic();
+      if (audioCfg.radioEnabled) {
+        await unlockRadioAudio();
+        speakEngineerStatus(true, 'custom');
+      } else {
+        radioQueue.length = 0;
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        radioCurrentFinish?.();
+        hideRadioHud(0);
+      }
+    });
+  }
+  if (cadence) {
+    cadence.value = audioCfg.radioCadence;
+    cadence.addEventListener('change', () => {
+      audioCfg.radioCadence = RADIO_CADENCES.has(cadence.value) ? cadence.value : 'events';
+      radioMemory.lastReportTs = Date.now();
+      saveAudioCfg();
+    });
+  }
+  if (rate && rateLabel) {
+    rate.value = String(audioCfg.radioRate);
+    rateLabel.textContent = `${audioCfg.radioRate.toFixed(2)}×`;
+    rate.addEventListener('input', () => {
+      audioCfg.radioRate = Math.min(1.4, Math.max(0.8, Number(rate.value) || 1.05));
+      rateLabel.textContent = `${audioCfg.radioRate.toFixed(2)}×`;
+      saveAudioCfg();
+    });
+  }
+  if (volume && volumeLabel) {
+    const percent = Math.round(audioCfg.volume * 100);
+    volume.value = String(percent);
+    volumeLabel.textContent = `${percent}%`;
+    volume.addEventListener('input', () => {
+      audioCfg.volume = Math.min(1, Math.max(0, (Number(volume.value) || 0) / 100));
+      volumeLabel.textContent = `${Math.round(audioCfg.volume * 100)}%`;
+      saveAudioCfg();
+    });
+  }
+  if (template) {
+    template.value = audioCfg.radioTemplate;
+    template.addEventListener('input', () => {
+      audioCfg.radioTemplate = template.value;
+      saveAudioCfg();
+    });
+    document.querySelectorAll('#cfgTemplateChips .cfg-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const start = template.selectionStart ?? template.value.length;
+        const end = template.selectionEnd ?? template.value.length;
+        const tag = chip.dataset.tag || '';
+        const spacer = start > 0 && !/\s$/.test(template.value.slice(0, start)) ? ' ' : '';
+        const insertion = spacer + tag;
+        template.value = template.value.slice(0, start) + insertion + template.value.slice(end);
+        const cursor = start + insertion.length;
+        template.setSelectionRange(cursor, cursor);
+        audioCfg.radioTemplate = template.value;
+        saveAudioCfg();
+        template.focus();
+      });
+    });
+  }
+  resetTemplate?.addEventListener('click', () => {
+    audioCfg.radioTemplate = DEFAULT_RADIO_TEMPLATE;
+    if (template) template.value = DEFAULT_RADIO_TEMPLATE;
+    saveAudioCfg();
+  });
+  clearDrivers?.addEventListener('click', () => {
+    audioCfg.selectedDrivers = [];
+    saveAudioCfg();
+    lastDriversListHash = '';
+    syncRadioDriverList(state.pilotos);
+  });
+
+  const bindEvent = (id, key) => {
+    const control = document.getElementById(id);
+    if (!control) return;
+    control.checked = audioCfg[key];
+    control.addEventListener('change', () => {
+      audioCfg[key] = control.checked;
+      saveAudioCfg();
+    });
+  };
+  bindEvent('cfgEvtFastest', 'evtFastest');
+  bindEvent('cfgEvtTyres', 'evtTyres');
+  bindEvent('cfgEvtBattles', 'evtBattles');
+  bindEvent('cfgEvtRace', 'evtRace');
+  bindEvent('cfgRadioSquelch', 'radioSquelch');
+  bindEvent('cfgRadioHandsFree', 'radioHandsFree');
+  document.getElementById('cfgRadioHandsFree')?.addEventListener('change', () => {
+    speechRecError = '';
+    syncHandsFreeMic();
+  });
+
+  if (voice) {
+    populateRadioVoices();
+    voice.value = audioCfg.radioVoiceURI;
+    voice.addEventListener('change', () => {
+      audioCfg.radioVoiceURI = voice.value;
+      saveAudioCfg();
+    });
+  }
+  testRadio?.addEventListener('click', async () => {
+    await unlockRadioAudio();
+    speakEngineerStatus(true, 'custom');
+  });
+  micTalk?.addEventListener('click', () => {
+    if (geminiRecorder && geminiRecorder.state === 'recording') stopGeminiVoiceRecording();
+    else {
+      radioPttStopPending = false;
+      void startGeminiVoiceRecording();
+    }
+  });
+  syncHandsFreeMic();
+  updateAudioStatusUI();
+}
+
 let _lastLbHash = '';
 
 function renderLeaderboard(pilotos, sessao) {
@@ -1473,7 +2826,7 @@ function renderLeaderboard(pilotos, sessao) {
   const ordered = [...pilotos].sort((a, b) => (a.posicao ?? 999) - (b.posicao ?? 999));
 
   const hash = state.lbMode + '|' + ordered.map(p =>
-    `${p.nome}:${p.posicao}:${p.gap}:${p.interval}:${p.last_lap}:${p.best_lap}:${p.is_pit}:${p.tyre}:${p.tyre_age}:${(p.tyre_wear||[]).map(x=>Math.round(x||0)).join(',')}:${p.penalties_time}:${p.total_warnings}:${p.unserved_drive_through}:${p.unserved_stop_go}`
+    `${p.nome}:${p.posicao}:${p.current_lap}:${p.gap}:${p.interval}:${p.last_lap}:${p.best_lap}:${p.is_pit}:${p.tyre}:${p.tyre_age}:${(p.tyre_wear||[]).map(x=>Math.round(x||0)).join(',')}:${p.penalties_time}:${p.total_warnings}:${p.unserved_drive_through}:${p.unserved_stop_go}`
   ).join(';');
 
   if (hash === _lastLbHash) return;
@@ -1503,9 +2856,7 @@ function renderLeaderboard(pilotos, sessao) {
         return { txt: '—', cls: 'dim' };
       }
       case 'gap':
-      default:         { if (p.gap === 0)  return { txt: 'Leader', cls: 'yellow' };
-                         if (p.gap != null) return { txt: '+' + fmtTempo(p.gap), cls: '' };
-                         return { txt: '—', cls: 'dim' }; }
+      default:         { return formatLeaderboardGap(p, idx, ordered[0]?.current_lap); }
     }
   }
   function maxWear(p) {
@@ -1539,6 +2890,21 @@ function renderLeaderboard(pilotos, sessao) {
         <span class="lb-warn ${warn ? 'on' : 'off'}">${warn ? '!' : ''}</span>
       </div>`;
   }).join('');
+}
+
+function formatLeaderboardGap(p, idx, leaderLap) {
+  if (idx === 0) return { txt: 'Leader', cls: 'yellow' };
+
+  const lapsBehind = Math.max(0, (Number(leaderLap) || 0) - (Number(p.current_lap) || 0));
+  if (lapsBehind > 0) {
+    return { txt: `-${lapsBehind} ${lapsBehind === 1 ? 'LAP' : 'LAPS'}`, cls: 'dim' };
+  }
+
+  const gap = Number(p.gap);
+  if (p.gap != null && Number.isFinite(gap) && gap > 0) {
+    return { txt: '+' + fmtTempo(gap), cls: '' };
+  }
+  return { txt: '—', cls: 'dim' };
 }
 
 let lastToastHash = '';
@@ -2016,12 +3382,22 @@ document.getElementById('selModo').onchange = e => {
 document.getElementById('btnReset').onclick  = resetZoom;
 
 document.getElementById('btnLimpar').onclick = () => {
+  clearTimeout(_saveTimer);
+  _saveAgendado = false;
+  _ultimoTrack = null;
+  _ultimosSegmentos = null;
+  _ultimaRevisionSalva = null;
   state.tracado = [];
+  state.tracadoRevision++;
+  state.tracadoDirty = false;
   state.ultimoLid = null;
   state.recording = false;
   state.voltaCompleta = false;
   _voltaInicioPonto = null;
   _saiuDoInicio = false;
+  _ultimaPosicaoVolta = null;
+  _pontosVolta = 0;
+  _distanciaVolta = 0;
   _invalidarCacheTrail();
   if (state.pistaKey) ls_clear(state.pistaKey);
   document.getElementById('btnLimpar').style.display = 'none';
@@ -2075,6 +3451,7 @@ function renderSessionBar(sessao) {
 
   const chuva = Number(sessao.chance_chuva);
   _setText('sRain', Number.isFinite(chuva) ? `${Math.round(chuva)}%` : '0%');
+  renderWeatherForecast(sessao.previsao_clima);
 
   const tod = Number(sessao.time_of_day) || 0;
   let timeStr;
@@ -2181,6 +3558,7 @@ let pontosDesdeSave = 0;
 
 const DRAG_PANELS = [
   { id:'toast',        key:'f1_drag_toast',    ox:336, oy:58  },
+  { id:'teamRadioHud', key:'f1_drag_radio',    ox:620, oy:112 },
   { id:'pitWindow',    key:'f1_drag_pit',      ox:196, oy:200 },
   { id:'comparePanel', key:'f1_drag_compare',  ox:254, oy:360 },
   { id:'drsPanel',     key:'f1_drag_drs',      ox:254, oy:660 },
@@ -2317,6 +3695,7 @@ window.addEventListener('resize', () => {
 });
 
 initDragPanels();
+initTopPopovers();
 
 document.getElementById('btnResetPaineis')?.addEventListener('click', resetDragPanels);
 
@@ -2328,18 +3707,25 @@ async function tick() {
 
     const novaKey = normalizeTrackKey(data.track);
     if (novaKey && novaKey !== state.pistaKey) {
+      _resetInterpolacao();
       if (state.pistaKey && state.tracado.length) {
+        ls_save(state.pistaKey, state.tracado);
         forcarSaveImediato();
       }
 
       state.pistaKey      = novaKey;
       state.pista         = data.track;
       state.tracado       = [];
+      state.tracadoRevision++;
+      state.tracadoDirty  = false;
       state.ultimoLid     = null;
       state.recording     = true;
       state.voltaCompleta = false;
       _voltaInicioPonto   = null;
       _saiuDoInicio       = false;
+      _ultimaPosicaoVolta = null;
+      _pontosVolta        = 0;
+      _distanciaVolta     = 0;
       clearTimeout(_toastTimer);
       _toastOriginalText  = null;
       pontosDesdeSave     = 0;
@@ -2349,8 +3735,15 @@ async function tick() {
       document.getElementById('pistaNome').style.background = '';
       document.getElementById('pistaNome').textContent = (data.track || '—').toUpperCase();
 
+      const revisionAtLoad = state.tracadoRevision;
       ls_load(novaKey).then(segs => {
-        state.tracado = segs;
+        if (state.pistaKey !== novaKey || !state.recording) return;
+        const liveSegments = state.tracado;
+        const hasLiveSamples = state.tracadoRevision !== revisionAtLoad;
+        state.tracado = hasLiveSamples ? [...segs, ...liveSegments] : segs;
+        state.tracadoRevision++;
+        state.tracadoDirty = hasLiveSamples;
+        if (hasLiveSamples) ls_save(novaKey, state.tracado);
         _invalidarCacheTrail();
         console.log(`📥 ${novaKey}: ${segs.length} seg carregados`);
       });
@@ -2369,6 +3762,7 @@ async function tick() {
     renderTemposPanel();
     renderLeaderboard(state.pilotos, state.sessao);
     renderToast(state.pilotos);
+    updateEngineerRadio(state.sessao, state.pilotos);
 
     if (state.selectedDriver) {
       const ainda = state.pilotos.find(x => x.nome === state.selectedDriver);
@@ -2380,17 +3774,30 @@ async function tick() {
 
     // NOVO: Fetch ERS ao vivo se estiver no modo ERS
     if (state.modo === 'ers' && state.selectedDriver) {
+      if (state.ersDriver !== state.selectedDriver) {
+        state.ersDriver = state.selectedDriver;
+        state.ersSamples = [];
+      }
       if (Date.now() - state.ersLastFetch > 1000) {
         state.ersLastFetch = Date.now();
-        fetch(`/api/ers_live/${encodeURIComponent(state.selectedDriver)}`, { cache: 'no-store' })
+        const driver = state.selectedDriver;
+        const lastSample = state.ersSamples[state.ersSamples.length - 1];
+        const since = lastSample ? `?since=${encodeURIComponent(lastSample.t)}` : '';
+        fetch(`/api/ers_live/${encodeURIComponent(driver)}${since}`, { cache: 'no-store' })
           .then(res => res.json())
           .then(json => {
-            if (json && json.samples) state.ersSamples = json.samples;
+            if (state.modo !== 'ers' || state.selectedDriver !== driver) return;
+            if (json && Array.isArray(json.samples)) {
+              state.ersSamples = lastSample
+                ? [...state.ersSamples, ...json.samples].slice(-ERS_LIVE_MAX_SAMPLES)
+                : json.samples.slice(-ERS_LIVE_MAX_SAMPLES);
+            }
           })
           .catch(() => {});
       }
     } else {
       state.ersSamples = [];
+      state.ersDriver = null;
     }
 
     /* Trail do líder — só grava se state.recording === true */
@@ -2411,8 +3818,8 @@ async function tick() {
       if (_detectarVoltaCompleta(pos.x, pos.z)) {
         console.log('🏁 Volta completa detectada — salvando traçado');
         state.voltaCompleta = true;
-        forcarSaveImediato();
         ls_save(state.pistaKey, state.tracado);
+        forcarSaveImediato();
         _mostrarToastVoltaCompleta();
       }
     }
@@ -2425,7 +3832,7 @@ async function tick() {
 
 (async function loopTick() {
   await tick();
-  setTimeout(loopTick, 50);
+  setTimeout(loopTick, 100);
 })();
 
 (function renderLoop() {

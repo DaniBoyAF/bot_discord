@@ -1,9 +1,13 @@
 from flask import Flask, render_template, jsonify, request
 import os
 import json
+from pathlib import Path
+import re
 import sqlite3
 import sys
-
+import threading
+import time
+import unicodedata
 # Garante que a raiz do projeto está no path para achar a pasta Bot
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -11,7 +15,109 @@ app = Flask(__name__)
 STATIC_PATH = os.path.join(os.path.dirname(__file__), "static")
 DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "f1_telemetry.db"))
 
+def _init_database():
+    conn = sqlite3.connect(DB_PATH, timeout=30)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+    finally:
+        conn.close()
+
+
+_init_database()
+
+_PENALTY_CACHE = {"ts": 0.0, "session_id": None, "data": {}}
+_PENALTY_LOCK = threading.Lock()
+_PENALTY_TTL = 2.0
+
 # ========== FUNÇÕES AUXILIARES ==========
+def normalize_track_key(key):
+    normalized = unicodedata.normalize("NFD", str(key or "").upper())
+    without_marks = "".join(char for char in normalized if unicodedata.category(char) != "Mn")
+    return re.sub(r"[^A-Z0-9]", "", without_marks)
+
+
+def _team_info(team_name, team_id):
+    from utils.dictionnaries import teams_color_dictionary, teams_name_dictionary
+
+    try:
+        normalized_id = int(team_id)
+    except (TypeError, ValueError):
+        normalized_id = -1
+
+    name = str(team_name or "").strip()
+    if name.lower() in {"", "?", "f1", "desconhecido"}:
+        name = teams_name_dictionary.get(
+            normalized_id,
+            f"Team {normalized_id}" if normalized_id >= 0 else "?",
+        )
+    color = teams_color_dictionary.get(normalized_id, "#888888") if normalized_id >= 0 else "#888888"
+    return name, color
+
+
+def _penalidades_cacheadas(db_path, session_id):
+    now = time.monotonic()
+    with _PENALTY_LOCK:
+        if (
+            _PENALTY_CACHE["session_id"] == session_id
+            and now - _PENALTY_CACHE["ts"] < _PENALTY_TTL
+        ):
+            return _PENALTY_CACHE["data"]
+
+        conn = sqlite3.connect(db_path, timeout=2.0)
+        try:
+            cur = conn.cursor()
+            sid = session_id
+            if sid is None:
+                row = cur.execute("SELECT MAX(id) FROM sessoes").fetchone()
+                sid = row[0] if row else None
+
+            result = {}
+            if sid is not None:
+                cur.execute(
+                    "SELECT piloto_nome, tipo_str, tempo FROM penalidades WHERE sessao_id = ?",
+                    (sid,),
+                )
+                for nome, tipo_raw, tempo_raw in cur.fetchall():
+                    nome = str(nome or "").strip().lower()
+                    if not nome:
+                        continue
+                    info = result.setdefault(nome, {"time": 0.0, "warnings": 0, "drive": 0, "stopgo": 0})
+                    tipo = str(tipo_raw or "").lower().replace("_", "").replace("-", "").replace(" ", "")
+                    try:
+                        tempo = float(tempo_raw or 0)
+                    except (TypeError, ValueError):
+                        tempo = 0.0
+
+                    is_drive = ("drive" in tipo) or (tipo == "dt")
+                    is_stopgo = ("stopgo" in tipo) or (tipo == "sg")
+                    is_warning = ("warn" in tipo) or ("avis" in tipo)
+                    is_time = ("time" in tipo or "tempo" in tipo or "secs" in tipo or "seg" in tipo)
+                    if not (is_drive or is_stopgo or is_warning) and tempo > 0:
+                        is_time = True
+
+                    unserved = ("unserv" in tipo or "naoserv" in tipo or "naocumpr" in tipo or "pendente" in tipo)
+                    served = (not unserved) and (
+                        "servid" in tipo or "cumprid" in tipo or "cleared" in tipo
+                        or "removid" in tipo or "concluid" in tipo or "done" in tipo
+                    )
+
+                    if is_drive:
+                        info["drive"] += 1
+                    elif is_stopgo:
+                        info["stopgo"] += 1
+                    elif served:
+                        continue
+                    elif is_warning:
+                        info["warnings"] += 1
+                    elif is_time and tempo > 0:
+                        info["time"] += tempo / 1000 if tempo > 100 else tempo
+        finally:
+            conn.close()
+
+        _PENALTY_CACHE.update(ts=time.monotonic(), session_id=session_id, data=result)
+        return result
+
+
 def carregar_json(arquivo):
     caminho = os.path.join(STATIC_PATH, arquivo)
     if os.path.exists(caminho):
@@ -29,6 +135,78 @@ def _pick(row, keys, default=None):
         if k in row and row[k] is not None:
             return row[k]
     return default
+
+def _previsao_clima(sessao):
+    amostras = getattr(sessao, "m_weather_forecast_samples", None)
+    if amostras is None:
+        amostras = getattr(sessao, "m_weatherForecastSamples", None)
+
+    quantidade = getattr(sessao, "m_num_weather_forecast_samples", None)
+    try:
+        quantidade = int(quantidade) if quantidade is not None else len(amostras or [])
+    except (TypeError, ValueError):
+        quantidade = len(amostras or [])
+
+    from utils.dictionnaries import weather_dictionary
+
+    por_minuto = {}
+    for amostra in list(amostras or [])[:max(0, quantidade)]:
+        try:
+            minutos = int(getattr(amostra, "m_time_offset", getattr(amostra, "time", -1)))
+            if minutos < 0 or minutos in por_minuto:
+                continue
+            clima_id = int(getattr(amostra, "m_weather", getattr(amostra, "weather", -1)))
+            chuva = int(getattr(
+                amostra,
+                "m_rain_percentage",
+                getattr(amostra, "m_rainPercentage", getattr(amostra, "rainPercentage", 0)),
+            ))
+        except (TypeError, ValueError):
+            continue
+        clima = weather_dictionary.get(clima_id, "Desconhecido")
+        icone, _, condicao = clima.partition(" ")
+        por_minuto[minutos] = {
+            "minutos": minutos,
+            "disponivel": True,
+            "codigo": clima_id,
+            "chuva": max(0, min(100, chuva)),
+            "clima": clima,
+            "icone": icone,
+            "condicao": condicao or clima,
+        }
+
+    clima_atual = weather_dictionary.get(
+        int(getattr(sessao, "m_weather", -1) or 0),
+        "Desconhecido",
+    )
+    icone_atual, _, condicao_atual = clima_atual.partition(" ")
+    atual = por_minuto.get(0) or {
+        "minutos": 0,
+        "disponivel": True,
+        "codigo": int(getattr(sessao, "m_weather", -1) or 0),
+        "chuva": max(0, min(100, int(getattr(sessao, "rainPercentage", 0) or 0))),
+        "clima": clima_atual,
+        "icone": icone_atual,
+        "condicao": condicao_atual or clima_atual,
+    }
+
+    return [atual] + [
+        por_minuto.get(minutos, {
+            "minutos": minutos,
+            "disponivel": False,
+            "chuva": None,
+            "clima": None,
+            "icone": "",
+            "condicao": "Sem previsão",
+        })
+        for minutos in (5, 10, 15, 30)
+    ]
+
+def _previsao_clima_5min(previsao):
+    return next(
+        (amostra for amostra in previsao if amostra["minutos"] == 5 and amostra["disponivel"]),
+        None,
+    )
 
 # ========== CRIAÇÃO DAS TABELAS ==========
 def _garantir_tabelas_campeonato():
@@ -214,7 +392,6 @@ def deletar_etapa(etapa_id):
 def historico_sessoes():
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=30000")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
@@ -247,7 +424,6 @@ def historico_sessoes():
 def dados_voltas(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=30000")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
@@ -272,7 +448,8 @@ def dados_voltas(sessao_id):
                 sessao_extra[_k] = sessao_row[_k]
 
         cur.execute("""
-            SELECT MIN(id) as id, nome, numero, MAX(posicao) as posicao
+            SELECT MIN(id) as id, nome, numero, MAX(posicao) as posicao,
+                   MAX(nome_equipe) as nome_equipe, MAX(team_id) as team_id
             FROM pilotos 
             WHERE sessao_id = ?
             GROUP BY nome
@@ -286,6 +463,12 @@ def dados_voltas(sessao_id):
             nome = p.get("nome", "Desconhecido")
             numero = p.get("numero")
             posicao = p.get("posicao")
+            equipe, team_color = _team_info(p.get("nome_equipe"), p.get("team_id"))
+            team_id = p.get("team_id")
+            try:
+                team_id = int(team_id) if team_id is not None else -1
+            except (TypeError, ValueError):
+                team_id = -1
 
             cur.execute("""
                 SELECT numero_volta, 
@@ -321,6 +504,9 @@ def dados_voltas(sessao_id):
                 "nome": nome,       
                 "numero": numero,
                 "posicao": posicao,
+                "equipe": equipe,
+                "team_color": team_color,
+                "team_id": team_id,
                 "voltas": voltas,
                 "total_voltas_piloto": total_voltas_piloto
             })
@@ -367,7 +553,6 @@ def dados_completos(sessao_id):
 def dados_voltas_live():
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=30000")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
@@ -432,7 +617,6 @@ def dados_pra_o_painel():
         print(f"Erro dados_pra_o_painel: {e}")
         try:
             conn = sqlite3.connect(DB_PATH, timeout=30)
-            conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA busy_timeout=30000")
             conn.row_factory = sqlite3.Row
             cur = conn.cursor()
@@ -466,7 +650,6 @@ def dados_pra_o_painel():
 def apagar_sessao(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=30000")
         cur = conn.cursor()
 
@@ -498,7 +681,6 @@ def apagar_sessao(sessao_id):
 def apagar_db():
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=30000")
         cur = conn.cursor()
 
@@ -629,6 +811,7 @@ def dados_completos_live():
         if _temp_ar in (None, 0, ""):
             _temp_ar = getattr(SESSION, 'm_air_temperature', None) or "—"
 
+        previsao_clima = _previsao_clima(SESSION)
         sessao_live = {
             "id":            getattr(SESSION, 'id', None),
             "nome_pista":    _track,
@@ -638,6 +821,8 @@ def dados_completos_live():
             "temp_pista":    _temp_pista,
             "temp_ar":       _temp_ar,
             "chance_chuva":  _get_rain_percent(),
+            "previsao_clima": previsao_clima,
+            "previsao_5min": _previsao_clima_5min(previsao_clima),
             "bandeira":      _flag_raw,
             "clima":         getattr(SESSION, 'weather', '—') or "—",
             "sc_status":     getattr(SESSION, 'SafetyCarStatus', 'Nenhum') or "Nenhum",
@@ -855,7 +1040,6 @@ def dados_completos_live():
     if not live_ok:
         try:
             conn = sqlite3.connect(DB_PATH, timeout=30)
-            conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA busy_timeout=30000")
             conn.row_factory = sqlite3.Row
             cur = conn.cursor()
@@ -1024,62 +1208,27 @@ def api_mapa_posicoes():
                 except (IndexError, TypeError, ValueError): pass
             return 0
 
-        pen_by_driver = {}
         try:
-            sid = getattr(SESSION, 'id', None)
-            if sid is None:
-                _conn_meta = sqlite3.connect(DB_PATH, timeout=5)
-                _cur_meta  = _conn_meta.cursor()
-                _cur_meta.execute("SELECT MAX(id) FROM sessoes")
-                _r = _cur_meta.fetchone()
-                sid = _r[0] if _r and _r[0] else None
-                _conn_meta.close()
-
-            if sid:
-                _conn_pen = sqlite3.connect(DB_PATH, timeout=10)
-                _conn_pen.execute("PRAGMA journal_mode=WAL")
-                _cur_pen = _conn_pen.cursor()
-                _cur_pen.execute("SELECT piloto_nome, tipo_str, tempo FROM penalidades WHERE sessao_id = ?", (sid,))
-                for row in _cur_pen.fetchall():
-                    _nome = str(row[0] or "").strip().lower()
-                    if not _nome: continue
-                    if _nome not in pen_by_driver:
-                        pen_by_driver[_nome] = {'time': 0.0, 'warnings': 0, 'drive': 0, 'stopgo': 0}
-                    tipo = str(row[1] or "").lower().replace('_','').replace('-','').replace(' ','')
-                    try: tempo = float(row[2] or 0)
-                    except (TypeError, ValueError): tempo = 0.0
-
-                    is_drive   = ('drive' in tipo) or (tipo == 'dt')
-                    is_stopgo  = ('stopgo' in tipo) or (tipo == 'sg')
-                    is_warning = ('warn' in tipo) or ('avis' in tipo)
-                    is_time    = ('time' in tipo or 'tempo' in tipo or 'secs' in tipo or 'seg' in tipo)
-                    if not (is_drive or is_stopgo or is_warning) and tempo > 0:
-                        is_time = True
-
-                    unserved = ('unserv' in tipo or 'naoserv' in tipo or 'naocumpr' in tipo or 'pendente' in tipo)
-                    served = (not unserved) and ('servid' in tipo or 'cumprid' in tipo or 'cleared' in tipo or 'removid' in tipo or 'concluid' in tipo or 'done' in tipo)
-
-                    if is_drive: pen_by_driver[_nome]['drive'] += 1
-                    elif is_stopgo: pen_by_driver[_nome]['stopgo'] += 1
-                    elif served: pass
-                    elif is_warning: pen_by_driver[_nome]['warnings'] += 1
-                    elif is_time and tempo > 0: pen_by_driver[_nome]['time'] += (tempo / 1000 if tempo > 100 else tempo)
-                _conn_pen.close()
+            pen_by_driver = _penalidades_cacheadas(DB_PATH, getattr(SESSION, 'id', None))
         except Exception as _e_pen:
             print(f"⚠️ penalties fetch falhou: {_e_pen}")
+            pen_by_driver = {}
 
         pilotos_raw = []
         for idx, p in enumerate(JOGADORES):
             nome = (getattr(p, 'name', '') or '').strip()
             if not nome: continue
 
-            x, z, has_pos = 0.0, 0.0, False
+            x, z, speed_ms, has_pos = 0.0, 0.0, 0.0, False
             pos_list = carros_dados.get(idx)
             if pos_list:
                 try:
                     ultimo = pos_list[-1]
                     if isinstance(ultimo, (list, tuple)) and len(ultimo) >= 3:
-                        x = float(ultimo[0]); z = float(ultimo[1]); has_pos = True
+                        x = float(ultimo[0])
+                        z = float(ultimo[1])
+                        speed_ms = max(0.0, float(ultimo[2]))
+                        has_pos = True
                 except (TypeError, ValueError, IndexError): pass
 
             team_id = getattr(p, 'm_team_id', -1)
@@ -1164,8 +1313,9 @@ def api_mapa_posicoes():
             _best_s2_p = min(_s2s) if _s2s else None
             _best_s3_p = min(_s3s) if _s3s else None
 
-            try: speed = int(getattr(p, 'speed_trap', 0) or 0)
-            except Exception: speed = 0
+            speed = round(speed_ms * 3.6, 1)
+            try: speed_trap = int(getattr(p, 'speed_trap', 0) or 0)
+            except (TypeError, ValueError): speed_trap = 0
 
             delta = getattr(p, 'delta_to_leader', None)
             if isinstance(delta, str): delta = None
@@ -1175,7 +1325,8 @@ def api_mapa_posicoes():
 
             pilotos_raw.append({
                 "idx": idx, "nome": nome, "numero": getattr(p, 'numero', None), "posicao": getattr(p, 'position', None),
-                "x": x, "z": z, "has_pos": has_pos, "speed": speed,
+                "x": x, "z": z, "has_pos": has_pos, "speed": speed, "speed_trap": speed_trap,
+                "speed_ms": speed_ms,
                 "cor": teams_color_dictionary.get(team_id, "#888888"), "equipe": teams_name_dictionary.get(team_id, "?"),
                 "pit_on": pit_on, "pit": pit_on, "is_pit": pit_on, "tyre": tyre_name,
                 "tyre_age": int(getattr(p, 'tyresAgeLaps', 0) or 0),
@@ -1217,12 +1368,15 @@ def api_mapa_posicoes():
         }
 
         time_of_day = int(getattr(SESSION, 'm_time_of_day', 0) or 0)
+        previsao_clima = _previsao_clima(SESSION)
         return jsonify({
             "track": track,
             "sessao": {
                 "nome_pista": track, "tipo_sessao": sess_type_name, "volta_atual": max_lap, "total_voltas": total_laps,
                 "session_time_left": session_time_left, "bandeira": flag_raw, "sc_status": sc_status, "time_of_day": time_of_day,
-                "temp_pista": temp_pista, "temp_ar": temp_ar, "chance_chuva": _get_rain_percent(), "clima": clima,
+                "temp_pista": temp_pista, "temp_ar": temp_ar, "chance_chuva": _get_rain_percent(),
+                "previsao_clima": previsao_clima,
+                "previsao_5min": _previsao_clima_5min(previsao_clima), "clima": clima,
                 "formula": formula_code, "formula_name": formula_name,
                 "pit_ideal_lap": int(getattr(SESSION, 'm_pit_stop_window_ideal_lap', 0) or 0),
                 "pit_latest_lap": int(getattr(SESSION, 'm_pit_stop_window_latest_lap', 0) or 0),
@@ -1238,6 +1392,225 @@ def api_mapa_posicoes():
             "track": "—", "sessao": {"nome_pista": "—", "tipo_sessao": "—", "volta_atual": 0, "total_voltas": 0, "session_time_left": 0, "time_of_day": 0, "formula": 0, "formula_name": "F1", "bandeira": "—", "sc_status": "Nenhum", "temp_pista": "—", "temp_ar": "—", "chance_chuva": 0, "clima": "—", "pit_ideal_lap": 0, "pit_latest_lap": 0, "pit_rejoin_pos": 0},
             "pilotos": [], "session_bests": {}, "erro": str(e),
         })
+
+SYSTEM_ENGENHEIRO_F1 = (
+    "Você é um engenheiro de corrida de Fórmula 1 falando no rádio com o piloto. "
+    "Responda em português do Brasil de forma direta, técnica e natural, em no máximo 2 frases curtas "
+    "(até 35 palavras), sem markdown, sem asteriscos e sem emojis. "
+    "Quando o piloto perguntar sobre 'meu carro', 'meu pneu', 'meu combustível', 'minha janela de pit', "
+    "'minhas penalidades' ou 'eu', use o campo 'piloto_foco' da telemetria. "
+    "Se pit_ideal_lap > 0, use pit_ideal_lap e pit_latest_lap para informar a janela ideal de parada e pit_rejoin_pos "
+    "para a posição estimada de retorno. Baseie-se apenas nos dados fornecidos."
+)
+
+_KEY_FILE = Path(__file__).with_name("gemini_key.txt")
+_CLIENTS_CACHE = {}
+_MAX_RADIO_AUDIO_BYTES = 20 * 1024 * 1024
+
+
+def _get_gemini_client(request_key: str = ""):
+    key = (request_key or os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key:
+        try:
+            if _KEY_FILE.is_file():
+                key = _KEY_FILE.read_text(encoding="utf-8").strip()
+        except OSError:
+            app.logger.exception("Não foi possível ler gemini_key.txt")
+            raise
+    if not key:
+        return None
+
+    from importlib import import_module
+
+    genai = import_module("google.genai")
+
+    if key not in _CLIENTS_CACHE:
+        _CLIENTS_CACHE[key] = getattr(genai, "Client")(api_key=key)
+    return _CLIENTS_CACHE[key]
+
+
+def _extrair_json_rota(retorno_rota):
+    response = retorno_rota[0] if isinstance(retorno_rota, tuple) else retorno_rota
+    payload = response.get_json(silent=True) or {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _coletar_telemetria_live(piloto_foco: str = "") -> dict:
+    dados = _extrair_json_rota(api_mapa_posicoes())
+    fonte = "live"
+    penalidades_fallback = {}
+
+    if not dados.get("pilotos"):
+        dados = _extrair_json_rota(dados_completos_live())
+        fonte = dados.get("fonte", "banco")
+        sessao_fallback = dados.get("sessao") or {}
+        session_id = sessao_fallback.get("id")
+        try:
+            penalidades_fallback = _penalidades_cacheadas(DB_PATH, session_id)
+        except Exception:
+            app.logger.exception("Não foi possível obter penalidades do banco para o rádio")
+
+    sessao_raw = dados.get("sessao") or {}
+    sessao_compacta = {
+        "nome_pista": sessao_raw.get("nome_pista"),
+        "tipo_sessao": sessao_raw.get("tipo_sessao"),
+        "volta_atual": sessao_raw.get("volta_atual"),
+        "total_voltas": sessao_raw.get("total_voltas"),
+        "tempo_restante_s": sessao_raw.get("session_time_left"),
+        "bandeira": sessao_raw.get("bandeira"),
+        "sc_status": sessao_raw.get("sc_status"),
+        "clima": sessao_raw.get("clima"),
+        "chance_chuva": sessao_raw.get("chance_chuva"),
+        "previsao_5min": sessao_raw.get("previsao_5min"),
+        "previsao_clima": sessao_raw.get("previsao_clima"),
+        "temp_pista": sessao_raw.get("temp_pista"),
+        "temp_ar": sessao_raw.get("temp_ar"),
+        "pit_ideal_lap": sessao_raw.get("pit_ideal_lap", 0),
+        "pit_latest_lap": sessao_raw.get("pit_latest_lap", 0),
+        "pit_rejoin_pos": sessao_raw.get("pit_rejoin_pos", 0),
+    }
+
+    pilotos_compactos = []
+    for piloto in dados.get("pilotos", []):
+        nome = (piloto.get("nome") or "").strip()
+        penalidade_db = penalidades_fallback.get(nome.lower(), {})
+
+        tempo_penalidade = piloto.get("penalties_time")
+        if tempo_penalidade is None:
+            tempo_penalidade = round(float(penalidade_db.get("time", 0) or 0), 1)
+
+        avisos = piloto.get("total_warnings")
+        if avisos is None:
+            avisos = int(penalidade_db.get("warnings", 0) or 0)
+
+        drive_through = piloto.get("unserved_drive_through")
+        if drive_through is None:
+            drive_through = int(penalidade_db.get("drive", 0) or 0)
+
+        stop_go = piloto.get("unserved_stop_go")
+        if stop_go is None:
+            stop_go = int(penalidade_db.get("stopgo", 0) or 0)
+
+        pilotos_compactos.append({
+            "pos": piloto.get("posicao"),
+            "nome": nome,
+            "numero": piloto.get("numero"),
+            "equipe": piloto.get("equipe"),
+            "pneu": piloto.get("tyre"),
+            "idade_pneu": piloto.get("tyre_age"),
+            "desgaste_pneu": piloto.get("tyre_wear"),
+            "temp_pneu_sup": piloto.get("tyre_temp_surface"),
+            "gap": piloto.get("gap"),
+            "intervalo": piloto.get("interval"),
+            "melhor_volta": piloto.get("best_lap"),
+            "ultima_volta": piloto.get("last_lap"),
+            "s1": piloto.get("s1"),
+            "s2": piloto.get("s2"),
+            "s3": piloto.get("s3"),
+            "velocidade_kmh": piloto.get("speed"),
+            "ers_pct": piloto.get("ers_pct"),
+            "combustivel_kg": piloto.get("fuel"),
+            "combustivel_voltas": piloto.get("fuel_laps"),
+            "drs": bool(piloto.get("drs_ativo") if "drs_ativo" in piloto else piloto.get("drs")),
+            "no_pit": bool(piloto.get("is_pit")),
+            "penalidades": {
+                "tempo_s": tempo_penalidade,
+                "avisos": avisos,
+                "drive_through": drive_through,
+                "stop_go": stop_go,
+            },
+            "danos": {
+                "asa_e": piloto.get("dano_asa_esquerda", 0),
+                "asa_d": piloto.get("dano_asa_direita", 0),
+                "asa_t": piloto.get("dano_asa_traseira", 0),
+                "assoalho": piloto.get("dano_assoalho", 0),
+                "difusor": piloto.get("dano_difusor", 0),
+                "sidepods": piloto.get("dano_sidepods", 0),
+                "motor": piloto.get("engine_damage", 0),
+                "cambio": piloto.get("gearbox_damage", 0),
+            },
+        })
+
+    return {
+        "fonte": fonte,
+        "piloto_foco": piloto_foco or None,
+        "sessao": sessao_compacta,
+        "session_bests": dados.get("session_bests", {}),
+        "pilotos": pilotos_compactos,
+    }
+
+
+@app.route("/api/radio_gemini", methods=["POST"])
+def api_radio_gemini():
+    audio_file = request.files.get("audio")
+    texto_pergunta = (request.form.get("text") or "").strip()
+    piloto_foco = (request.form.get("piloto_foco") or "").strip()
+
+    audio_bytes = b""
+    if audio_file:
+        audio_bytes = audio_file.read(_MAX_RADIO_AUDIO_BYTES + 1)
+        if len(audio_bytes) > _MAX_RADIO_AUDIO_BYTES:
+            return jsonify({"ok": False, "erro": "Áudio excede o limite de 20 MB"}), 413
+    if not audio_bytes and not texto_pergunta:
+        return jsonify({"ok": False, "erro": "Envie áudio ou texto"}), 400
+
+    try:
+        client = _get_gemini_client(request.form.get("api_key") or "")
+    except ImportError:
+        app.logger.exception("SDK google-genai não está instalado")
+        return jsonify({"ok": False, "erro": "Dependência google-genai não instalada"}), 503
+    except OSError:
+        return jsonify({"ok": False, "erro": "Não foi possível ler a configuração da chave Gemini"}), 500
+    except Exception:
+        app.logger.exception("Falha ao inicializar o cliente Gemini")
+        return jsonify({"ok": False, "erro": "Não foi possível inicializar o cliente Gemini"}), 502
+
+    if not client:
+        return jsonify({
+            "ok": False,
+            "erro": "Chave Gemini não configurada (gemini_key.txt ou Configurações)",
+        }), 503
+
+    try:
+        from importlib import import_module
+
+        types = import_module("google.genai.types")
+    except ImportError:
+        app.logger.exception("Módulo google.genai.types não está disponível")
+        return jsonify({"ok": False, "erro": "Dependência google-genai não instalada"}), 503
+
+    telemetria = _coletar_telemetria_live(piloto_foco)
+    contents = [
+        "Telemetria ao vivo:\n"
+        + json.dumps(telemetria, ensure_ascii=False, separators=(",", ":"))
+    ]
+
+    if audio_bytes and audio_file is not None:
+        mime_type = audio_file.mimetype or "audio/webm"
+        part_type = getattr(types, "Part")
+        contents.append(getattr(part_type, "from_bytes")(data=audio_bytes, mime_type=mime_type))
+        contents.append("Ouça o áudio do piloto acima e responda como engenheiro de pista.")
+    else:
+        contents.append(f"Pergunta do piloto: {texto_pergunta}")
+
+    try:
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=contents,
+            config=getattr(types, "GenerateContentConfig")(
+                system_instruction=SYSTEM_ENGENHEIRO_F1,
+                temperature=0.4,
+                max_output_tokens=140,
+            ),
+        )
+        resposta = (response.text or "").strip()
+        if not resposta:
+            app.logger.warning("Gemini retornou uma resposta vazia para o rádio")
+            return jsonify({"ok": False, "erro": "Gemini não retornou uma resposta"}), 502
+        return jsonify({"ok": True, "reply": resposta})
+    except Exception:
+        app.logger.exception("Falha na geração da resposta do rádio Gemini")
+        return jsonify({"ok": False, "erro": "Não foi possível gerar a resposta do rádio"}), 502
 
 @app.route("/debug_map")
 def debug_map():
@@ -1257,7 +1630,6 @@ def debug_map():
 def dados_stints_ultimo():
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=30000")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
@@ -1276,7 +1648,6 @@ def dados_stints_ultimo():
 def dados_stints(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=30000")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
@@ -1360,7 +1731,6 @@ def _dados_stints_por_sessao(cur, sessao_id, sessao_info):
 def dados_setups(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
 
@@ -1409,7 +1779,6 @@ def salvar_setup_manual():
         data = request.json
         if not data: return jsonify({"ok": False, "erro": "Dados inválidos"}), 400
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=30000")
         cur = conn.cursor()
         
@@ -1472,7 +1841,6 @@ def salvar_setup_manual():
 def listar_setups_manuais():
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
         cur.execute("PRAGMA table_info(setups)")
@@ -1492,7 +1860,6 @@ def listar_setups_manuais():
 def deletar_setup(setup_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         cur = conn.cursor()
         cur.execute("SELECT sessao_id FROM setups WHERE id = ?", (setup_id,))
         row = cur.fetchone()
@@ -1514,7 +1881,6 @@ def deletar_setup(setup_id):
 def telemetry_insights(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=30000")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
@@ -1656,7 +2022,6 @@ def renomear_sessao(sessao_id):
         novo_nome = data.get("nome", "").strip()
         if not novo_nome: return jsonify({"ok": False, "erro": "Nome vazio"}), 400
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=30000")
         cur = conn.cursor()
         cur.execute("PRAGMA table_info(sessoes)")
@@ -1674,7 +2039,6 @@ def renomear_sessao(sessao_id):
 def race_positions(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
         cur.execute("SELECT nome_pista, tipo_sessao, total_voltas FROM sessoes WHERE id = ?", (sessao_id,))
@@ -1695,7 +2059,10 @@ def race_positions(sessao_id):
             ph  = ",".join("?" * len(ids))
             cur.execute(f"SELECT numero_volta, posicao FROM voltas WHERE sessao_id = ? AND piloto_id IN ({ph}) AND numero_volta IS NOT NULL AND numero_volta > 0 ORDER BY numero_volta", (sessao_id, *ids))
             voltas = [dict(r) for r in cur.fetchall()]
-            if not voltas: continue
+            grid = p.get("grid_position")
+            pos_final = p.get("pos_final")
+            if not voltas and not ((grid and grid > 0) or (pos_final and pos_final > 0)):
+                continue
 
             pos_por_volta = {}
             for v in voltas:
@@ -1704,12 +2071,13 @@ def race_positions(sessao_id):
                 if pos and pos > 0: pos_por_volta[nv] = int(pos)
                 if nv > max_volta: max_volta = nv
 
-            grid = p.get("grid_position")
             if grid and grid > 0: pos_por_volta[0] = int(grid)
 
+            equipe, team_color = _team_info(p.get("nome_equipe"), p.get("team_id"))
             resultado.append({
-                "nome": p["nome"], "numero": p["numero"], "equipe": p.get("nome_equipe") or "?",
-                "team_id": p.get("team_id"), "grid_position": grid, "pos_final": p["pos_final"], "posicoes": pos_por_volta,
+                "nome": p["nome"], "numero": p["numero"], "equipe": equipe,
+                "team_color": team_color, "team_id": p.get("team_id"),
+                "grid_position": grid, "pos_final": pos_final, "posicoes": pos_por_volta,
             })
 
         conn.close()
@@ -1735,7 +2103,6 @@ def race_ultrapassagens(sessao_id):
 def api_pit_stops(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
         cur.execute("SELECT nome_pista, tipo_sessao, total_voltas FROM sessoes WHERE id = ?", (sessao_id,))
@@ -1762,7 +2129,6 @@ def api_pit_stops(sessao_id):
 def api_bandeiras(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='bandeiras'")
@@ -1788,7 +2154,6 @@ def api_bandeiras(sessao_id):
 def api_danos_carro(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
         cur.execute("SELECT MIN(id) as id, nome, numero, MAX(posicao) as posicao FROM pilotos WHERE sessao_id = ? GROUP BY nome ORDER BY posicao", (sessao_id,))
@@ -1831,7 +2196,6 @@ def api_danos_carro(sessao_id):
 def api_danos_por_volta(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='danos_por_volta'")
@@ -1857,7 +2221,6 @@ def api_danos_por_volta(sessao_id):
 def api_clima_por_volta(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
 
@@ -1926,7 +2289,140 @@ def api_clima_por_volta(sessao_id):
     except Exception as e:
         import traceback; traceback.print_exc()
         return jsonify({"periodos": [], "max_volta": 0, "erro": str(e)}), 500
+@app.route("/api/performance/<int:sessao_id>")
+def calcular_performance_sessao(sessao_id):
+    try:
+        conn = sqlite3.connect(DB_PATH, timeout=30)
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
 
+        cur.execute("SELECT * FROM sessoes WHERE id = ?", (sessao_id,))
+        sessao_row = cur.fetchone()
+        if not sessao_row:
+            conn.close()
+            return jsonify({"pilotos": [], "erro": "Sessao nao encontrada"}), 404
+
+        cur.execute("""
+            SELECT MIN(id) AS id, nome, numero, MAX(posicao) AS posicao
+            FROM pilotos
+            WHERE sessao_id = ?
+            GROUP BY nome
+            ORDER BY posicao
+        """, (sessao_id,))
+        pilotos = [dict(r) for r in cur.fetchall()]
+
+        dados = []
+        for piloto in pilotos:
+            cur.execute("""
+                SELECT numero_volta,
+                       AVG(tempo_volta) AS tempo_volta,
+                       AVG(setor1) AS setor1,
+                       AVG(setor2) AS setor2,
+                       AVG(setor3) AS setor3
+                FROM voltas
+                WHERE sessao_id = ? AND piloto_id = ?
+                GROUP BY numero_volta
+                ORDER BY numero_volta
+            """, (sessao_id, piloto["id"]))
+            voltas = [dict(r) for r in cur.fetchall()]
+
+            tempos = [float(v["tempo_volta"]) for v in voltas
+                      if v["tempo_volta"] is not None and float(v["tempo_volta"]) > 10]
+            if tempos:
+                mediana = sorted(tempos)[len(tempos) // 2]
+                limpo = [v for v in tempos if mediana * 0.90 <= v <= mediana * 1.10]
+                ritmos = limpo or tempos
+                ritmo = round(sum(ritmos) / len(ritmos), 3)
+            else:
+                ritmo = 0.0
+
+            setor = {}
+            for campo, chave in (("setor1", "s1"), ("setor2", "s2"), ("setor3", "s3")):
+                valores = [float(v[campo]) for v in voltas
+                           if v[campo] is not None and 1 < float(v[campo]) < 300]
+                setor[chave] = round(sum(valores) / len(valores), 3) if valores else 0.0
+
+            dados.append({
+                "nome": piloto["nome"],
+                "posicao": piloto["posicao"] or 99,
+                "ritmo": ritmo,
+                **setor,
+            })
+
+        def score_puro(valor, melhor):
+            if not valor or not melhor:
+                return None
+            diferenca_pct = ((valor - melhor) / melhor) * 100
+            return round(max(0.0, min(10.0, 10 - diferenca_pct * 2)), 3)
+
+        def melhores_valores(campo):
+            valores = [p[campo] for p in dados if p[campo] and p[campo] > 0]
+            if not valores:
+                return None
+            mediana = sorted(valores)[len(valores) // 2]
+            sane = [v for v in valores if v >= mediana * 0.85]
+            return min(sane or valores)
+
+        melhores = {
+            "tot": melhores_valores("ritmo"),
+            "s1": melhores_valores("s1"),
+            "s2": melhores_valores("s2"),
+            "s3": melhores_valores("s3"),
+        }
+
+        resultado = []
+        for piloto in dados:
+            cur.execute("""
+                SELECT dano_asa_esquerda, dano_asa_direita, dano_asa_traseira,
+                       dano_assoalho, dano_difusor, dano_sidepods
+                FROM danos
+                WHERE sessao_id = ? AND piloto_id = (
+                    SELECT MIN(id) FROM pilotos WHERE sessao_id = ? AND nome = ?
+                )
+                ORDER BY timestamp DESC
+                LIMIT 1
+            """, (sessao_id, sessao_id, piloto["nome"]))
+            dano = cur.fetchone()
+
+            total_dano = 0.0
+            if dano:
+                total_dano = (
+                    float(dano["dano_asa_esquerda"] or 0) * 0.35
+                    + float(dano["dano_asa_direita"] or 0) * 0.35
+                    + float(dano["dano_asa_traseira"] or 0) * 0.15
+                    + float(dano["dano_assoalho"] or 0) * 0.20
+                    + float(dano["dano_difusor"] or 0) * 0.15
+                    + float(dano["dano_sidepods"] or 0) * 0.15
+                )
+
+            posicao = int(piloto["posicao"] or 99)
+            fator_posicao = 1.0 if posicao <= 3 else 0.7 if posicao <= 6 else 0.4 if posicao <= 10 else 0.1
+            bonus_dano = round(min(1.5, (total_dano / 100) * fator_posicao * 1.5), 3) if total_dano >= 1 else 0.0
+
+            score_s1 = score_puro(piloto["s1"], melhores["s1"])
+            score_s2 = score_puro(piloto["s2"], melhores["s2"])
+            score_s3 = score_puro(piloto["s3"], melhores["s3"])
+            score_tot = score_puro(piloto["ritmo"], melhores["tot"])
+            score_final = round(min(24.0, max(0.0, (score_tot or 0) + bonus_dano)), 3)
+
+            resultado.append({
+                "nome": piloto["nome"],
+                "score_puro": score_tot,
+                "bonus_dano": bonus_dano,
+                "score_final": score_final,
+                "s1": score_s1,
+                "s2": score_s2,
+                "s3": score_s3,
+                "tot": score_tot,
+                "ritmo": piloto["ritmo"],
+            })
+
+        conn.close()
+        return jsonify({"pilotos": resultado})
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({"pilotos": [], "erro": str(e)}), 500
 # ========== TRACADOS ==========
 def _garantir_tabela_tracados():
     try:
@@ -1934,7 +2430,6 @@ def _garantir_tabela_tracados():
         if db_dir and not os.path.exists(db_dir):
             os.makedirs(db_dir, exist_ok=True)
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         cur = conn.cursor()
         cur.execute("""
             CREATE TABLE IF NOT EXISTS tracados (
@@ -1956,7 +2451,6 @@ TRACADOS_OK = _garantir_tabela_tracados()
 def listar_tracados():
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
         cur.execute("SELECT track_key, nome_pista, LENGTH(segmentos) AS tamanho, updated_at FROM tracados ORDER BY updated_at DESC")
@@ -1968,9 +2462,11 @@ def listar_tracados():
 
 @app.route("/api/tracados/<track_key>", methods=["GET"])
 def carregar_tracado(track_key):
+    track_key = normalize_track_key(track_key)
+    if not track_key:
+        return jsonify({"ok": False, "erro": "track_key inválida"}), 400
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
         cur.execute("SELECT nome_pista, segmentos, updated_at FROM tracados WHERE track_key = ?", (track_key.upper(),))
@@ -1987,6 +2483,9 @@ def carregar_tracado(track_key):
 def salvar_tracado(track_key):
     if not TRACADOS_OK:
         return jsonify({"ok": False, "erro": "tabela 'tracados' indisponível no backend"}), 503
+    track_key = normalize_track_key(track_key)
+    if not track_key:
+        return jsonify({"ok": False, "erro": "track_key inválida"}), 400
     try:
         data = request.get_json(silent=True)
         if data is None: return jsonify({"ok": False, "erro": "body não é JSON válido"}), 400
@@ -1995,7 +2494,7 @@ def salvar_tracado(track_key):
 
         segmentos = [s for s in segmentos if isinstance(s, list) and len(s) > 0]
         if not segmentos: return jsonify({"ok": False, "erro": "nenhum segmento válido"}), 400
-        if len(segmentos) > 20: segmentos = segmentos[-20:]
+        if len(segmentos) > 300: segmentos = segmentos[-300:]
 
         segmentos_saneados = []
         for i, seg in enumerate(segmentos):
@@ -2012,7 +2511,6 @@ def salvar_tracado(track_key):
         total_pontos = sum(len(s) for s in segmentos_saneados)
 
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=30000")
         try:
             cur = conn.cursor()
@@ -2031,9 +2529,11 @@ def salvar_tracado(track_key):
 
 @app.route("/api/tracados/<track_key>", methods=["DELETE"])
 def deletar_tracado(track_key):
+    track_key = normalize_track_key(track_key)
+    if not track_key:
+        return jsonify({"ok": False, "erro": "track_key inválida"}), 400
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         cur = conn.cursor()
         cur.execute("DELETE FROM tracados WHERE track_key = ?", (track_key.upper(),))
         conn.commit()
@@ -2046,7 +2546,6 @@ def deletar_tracado(track_key):
 def api_pneu_por_volta(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
 
@@ -2076,7 +2575,6 @@ def api_pneu_por_volta(sessao_id):
 def api_pneu_por_volta_ultimo():
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         cur = conn.cursor()
         cur.execute("SELECT id FROM sessoes ORDER BY id DESC LIMIT 1")
         row = cur.fetchone()
@@ -2090,7 +2588,6 @@ def api_pneu_por_volta_ultimo():
 def api_penalidades(sessao_id):
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
         cur.execute("SELECT piloto_nome, volta, tipo_str, tempo, timestamp FROM penalidades WHERE sessao_id = ? ORDER BY timestamp DESC", (sessao_id,))
@@ -2114,6 +2611,7 @@ ERS_DEPLOY_THRESHOLD  = -1.0
 ERS_HARVEST_THRESHOLD = +1.0
 
 ERS_LIVE     = {}
+ERS_LOCK     = threading.Lock()
 ERS_LAST_LAP = {}
 ERS_ULTIMO   = {}
 ERS_HIST     = {}
@@ -2122,7 +2620,6 @@ ERS_SID      = [None]
 def _ers_garantir_tabela():
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")
         cur = conn.cursor()
         cur.execute("""
             CREATE TABLE IF NOT EXISTS ers_por_volta (
@@ -2155,7 +2652,9 @@ def _ers_pct(joules):
 
 def _ers_fechar_volta(sid, nome, lap):
     if sid is None or lap <= 0: return
-    samples = [s for s in ERS_LIVE.get(nome, []) if s["lap"] == lap]
+    with ERS_LOCK:
+        samples = list(ERS_LIVE.get(nome, ()))
+    samples = [s for s in samples if s["lap"] == lap]
     if len(samples) < 10: return
 
     down = []
@@ -2190,7 +2689,6 @@ def _ers_fechar_volta(sid, nome, lap):
     if ERS_DB_OK:
         try:
             conn = sqlite3.connect(DB_PATH, timeout=10)
-            conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA busy_timeout=10000")
             cur = conn.cursor()
             cur.execute("""
@@ -2261,13 +2759,13 @@ def _ers_recorder_loop():
                 nome = (getattr(p, 'name', '') or '').strip()
                 if not nome: continue
 
-                x = z = 0.0
+                x = z = speed_ms = 0.0
                 pos_list = carros_dados.get(idx)
                 if pos_list:
                     try:
                         ult = pos_list[-1]
                         if isinstance(ult, (list, tuple)) and len(ult) >= 3:
-                            x = float(ult[0]); z = float(ult[1])
+                            x = float(ult[0]); z = float(ult[1]); speed_ms = max(0.0, float(ult[2]))
                     except (TypeError, ValueError, IndexError): pass
 
                 if x == 0.0 and z == 0.0: continue
@@ -2294,18 +2792,17 @@ def _ers_recorder_loop():
                 ERS_ULTIMO[nome] = {"ers": ers_pct, "t": agora}
 
                 lap = int(getattr(p, 'current_lap_num', 0) or 0)
-                speed = 0
-                try: speed = int(getattr(p, 'speed_trap', 0) or 0)
-                except (TypeError, ValueError): pass
+                speed_kmh = round(speed_ms * 3.6, 1)
 
                 sample = {
                     "t": agora, "x": round(x, 2), "z": round(z, 2), "ers": ers_pct, "mode": mode,
-                    "deploy": deploy, "harvest": harvest, "d_ers": round(d_ers, 2), "spd": speed, "lap": lap,
+                    "deploy": deploy, "harvest": harvest, "d_ers": round(d_ers, 2), "spd": speed_kmh, "lap": lap,
                 }
 
-                if nome not in ERS_LIVE:
-                    ERS_LIVE[nome] = _ers_deque(maxlen=ERS_BUFFER_S * ERS_HZ)
-                ERS_LIVE[nome].append(sample)
+                with ERS_LOCK:
+                    if nome not in ERS_LIVE:
+                        ERS_LIVE[nome] = _ers_deque(maxlen=ERS_BUFFER_S * ERS_HZ)
+                    ERS_LIVE[nome].append(sample)
 
                 anterior = ERS_LAST_LAP.get(nome, 0)
                 if lap != anterior and anterior > 0 and sid is not None:
@@ -2321,7 +2818,14 @@ def _ers_recorder_loop():
 @app.route("/api/ers_live/<driver>")
 def api_ers_live(driver):
     try:
-        buf = list(ERS_LIVE.get(driver, []))
+        since = request.args.get("since", type=float)
+        lap = request.args.get("lap", type=int)
+        with ERS_LOCK:
+            buf = list(ERS_LIVE.get(driver, ()))
+        if lap is not None:
+            buf = [sample for sample in buf if sample.get("lap") == lap]
+        if since is not None:
+            buf = [sample for sample in buf if sample.get("t", 0) > since]
         ultimo = buf[-1] if buf else None
         return jsonify({
             "driver": driver, "samples": buf,
@@ -2388,7 +2892,8 @@ def api_ers_pilotos(sid):
                 for r in cur.fetchall(): pilotos.add(r["piloto_nome"])
                 conn.close()
             except Exception as e: print(f"⚠️ DB pilotos: {e}")
-        pilotos.update(ERS_LIVE.keys())
+        with ERS_LOCK:
+            pilotos.update(ERS_LIVE.keys())
         return jsonify({"pilotos": sorted(pilotos)})
     except Exception as e:
         return jsonify({"erro": str(e), "pilotos": []}), 500
@@ -2444,5 +2949,5 @@ except Exception as e:
 if __name__ == "__main__":
     print(f"[INFO] STATIC_PATH: {STATIC_PATH}")
     print("🚀 Servidor rodando!")
-    print("Acesse: http://localhost:5000/")
-    app.run(host="0.0.0.0", port=5000, debug=True, use_reloader=False)
+    print("Acesse: http://localhost:5000/mapa")
+    app.run(host="0.0.0.0", port=5000, debug=False)

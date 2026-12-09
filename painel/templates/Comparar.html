@@ -690,27 +690,157 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
     return () => { cancelado = true; };
   }, [trackName]);
 
-  const maiorSegmento = useMemo(() => {
-    if (!segs || !segs.length) return null;
-    let maior = segs[0];
-    for (const seg of segs) {
-      if (Array.isArray(seg) && seg.length > maior.length) maior = seg;
-    }
-    return Array.isArray(maior) && maior.length > 0 ? maior : null;
-  }, [segs]);
+  const { todosPontos, bounds } = useMemo(() => {
+    if (!segs || !segs.length) return { todosPontos: [], bounds: null };
 
-  const bounds = useMemo(() => {
-    if (!maiorSegmento || !maiorSegmento.length) return null;
     let minX = +Infinity, maxX = -Infinity, minZ = +Infinity, maxZ = -Infinity;
-    for (const p of maiorSegmento) {
-      if (p.x < minX) minX = p.x;
-      if (p.x > maxX) maxX = p.x;
-      if (p.z < minZ) minZ = p.z;
-      if (p.z > maxZ) maxZ = p.z;
+    const segsValidos = [];
+
+    for (const seg of segs) {
+      if (!Array.isArray(seg) || !seg.length) continue;
+      const pts = [];
+      for (const p of seg) {
+        const x = Array.isArray(p) ? Number(p[0]) : Number(p?.x);
+        const z = Array.isArray(p) ? Number(p[1]) : Number(p?.z);
+        if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+        pts.push({ x, z });
+      }
+      if (pts.length) segsValidos.push(pts);
     }
-    if (!isFinite(minX)) return null;
-    return { minX, maxX, minZ, maxZ };
-  }, [maiorSegmento]);
+
+    if (!segsValidos.length || !Number.isFinite(minX)) {
+      return { todosPontos: [], bounds: null };
+    }
+
+    const gBounds = { minX, maxX, minZ, maxZ };
+    const larg = Math.max(maxX - minX, maxZ - minZ) || 1;
+    const MAX_GAP_RETA = Math.max(600, larg * 0.48);
+    const dir = (a, b) => {
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const modulo = Math.hypot(dx, dz) || 1;
+      return [dx / modulo, dz / modulo];
+    };
+
+    const cadeias = [];
+    let atual = [...segsValidos[0]];
+
+    for (let s = 1; s < segsValidos.length; s++) {
+      const prox = segsValidos[s];
+      const A = atual[atual.length - 1];
+      const B = prox[0];
+      const gap = Math.hypot(B.x - A.x, B.z - A.z);
+
+      let conecta = gap <= 120;
+      if (!conecta && gap <= MAX_GAP_RETA) {
+        const [jx, jz] = dir(A, B);
+        let okSaida = true, okEntrada = true;
+        if (atual.length >= 2) {
+          const [ux, uz] = dir(atual[atual.length - 2], A);
+          okSaida = (ux * jx + uz * jz) > 0.25;
+        }
+        if (prox.length >= 2) {
+          const [vx, vz] = dir(B, prox[1]);
+          okEntrada = (jx * vx + jz * vz) > 0.25;
+        }
+        conecta = okSaida && okEntrada;
+      }
+
+      if (conecta) {
+        atual.push(...prox);
+      } else {
+        cadeias.push(atual);
+        atual = [...prox];
+      }
+    }
+    cadeias.push(atual);
+
+    let base = cadeias[0];
+    for (const cadeia of cadeias) {
+      if (cadeia.length > base.length) base = cadeia;
+    }
+
+    let melhorVolta = null;
+    const minDistVolta = larg * 1.5;
+    const limiarFechamento = Math.max(85, larg * 0.06);
+    let inicio = 0;
+    while (inicio < base.length - 20) {
+      let andou = 0;
+      let fim = -1;
+      let melhorDist = Infinity;
+
+      for (let i = inicio + 1; i < base.length; i++) {
+        andou += Math.hypot(base[i].x - base[i - 1].x, base[i].z - base[i - 1].z);
+        if (andou > minDistVolta) {
+          const dIni = Math.hypot(base[i].x - base[inicio].x, base[i].z - base[inicio].z);
+          if (dIni < limiarFechamento) {
+            if (dIni <= melhorDist) {
+              melhorDist = dIni;
+              fim = i;
+            } else {
+              break;
+            }
+          } else if (fim !== -1) {
+            break;
+          }
+        }
+      }
+
+      if (fim !== -1) {
+        const volta = base.slice(inicio, fim + 1);
+        if (!melhorVolta || volta.length > melhorVolta.length) {
+          melhorVolta = volta;
+        }
+        inicio = fim;
+      } else {
+        break;
+      }
+    }
+
+    const voltaFinal = melhorVolta ? [...melhorVolta] : [...base];
+    const preenchida = voltaFinal.length ? [voltaFinal[0]] : [];
+    for (let i = 1; i < voltaFinal.length; i++) {
+      const A = voltaFinal[i - 1];
+      const B = voltaFinal[i];
+      const gap = Math.hypot(B.x - A.x, B.z - A.z);
+
+      if (gap > 90 && base.length > voltaFinal.length) {
+        let melhorTrecho = null;
+        for (let a = 0; a < base.length - 2; a++) {
+          if (Math.hypot(base[a].x - A.x, base[a].z - A.z) > 65) continue;
+          let distTrecho = 0;
+          let maxPasso = 0;
+          for (let b = a + 1; b < Math.min(base.length, a + 80); b++) {
+            const passo = Math.hypot(base[b].x - base[b - 1].x, base[b].z - base[b - 1].z);
+            distTrecho += passo;
+            if (passo > maxPasso) maxPasso = passo;
+            if (distTrecho > gap * 1.45) break;
+            if (Math.hypot(base[b].x - B.x, base[b].z - B.z) <= 65 && (b - a) >= 2 && maxPasso < gap * 0.75) {
+              if (!melhorTrecho || (b - a) > melhorTrecho.length) {
+                melhorTrecho = base.slice(a + 1, b);
+              }
+              break;
+            }
+          }
+        }
+        if (melhorTrecho) preenchida.push(...melhorTrecho);
+      }
+      preenchida.push(B);
+    }
+
+    if (preenchida.length > 10) {
+      const ultimo = preenchida[preenchida.length - 1];
+      const dFecha = Math.hypot(ultimo.x - preenchida[0].x, ultimo.z - preenchida[0].z);
+      if (dFecha > 1 && dFecha < limiarFechamento * 1.5) {
+        preenchida.push(preenchida[0]);
+      }
+    }
+
+    return { todosPontos: preenchida, bounds: gBounds };
+  }, [segs]);
 
   const lapRef = useMemo(() => {
     if (!ref_?.voltas || !ref_.voltas.length) return null;
@@ -784,7 +914,7 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
     );
   }
 
-  if (!bounds || !maiorSegmento) {
+  if (!bounds || !todosPontos.length) {
     return (
       <div className="trackmap-wrap">
         <div className="trackmap-title">TRACK MAP</div>
@@ -821,43 +951,7 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
     return '#ff6b00';
   };
 
-  // ✅ FIX DEFINITIVO: Encontra o maior bloco contínuo de pontos sem "pulos" (teleportes)
-  let melhorBloco = [];
-  let blocoAtual = [];
-  if (maiorSegmento && maiorSegmento.length > 0) {
-    blocoAtual.push(maiorSegmento[0]);
-    for (let i = 1; i < maiorSegmento.length; i++) {
-      const dx = maiorSegmento[i].x - maiorSegmento[i-1].x;
-      const dz = maiorSegmento[i].z - maiorSegmento[i-1].z;
-      const d = Math.sqrt(dx*dx + dz*dz);
-      
-      // Se houver um salto de mais de 10 metros (entrada/saída de box), corta a linha
-      if (d > 10) { 
-        if (blocoAtual.length > melhorBloco.length) {
-          melhorBloco = [...blocoAtual];
-        }
-        blocoAtual = [maiorSegmento[i]];
-      } else {
-        blocoAtual.push(maiorSegmento[i]);
-      }
-    }
-    if (blocoAtual.length > melhorBloco.length) {
-      melhorBloco = [...blocoAtual];
-    }
-  }
-  
-  const base = melhorBloco.length > 50 ? melhorBloco : maiorSegmento;
-
-  // Pega só UMA volta: corta quando o traçado volta perto do ponto inicial
-  const larg = Math.max(spanX, spanZ);
-  let andou = 0;
-  let fim = base.length;
-  for (let i = 1; i < base.length; i++) {
-    andou += Math.hypot(base[i].x - base[i-1].x, base[i].z - base[i-1].z);
-    const voltaAoInicio = Math.hypot(base[i].x - base[0].x, base[i].z - base[0].z);
-    if (andou > larg * 1.5 && voltaAoInicio < larg * 0.03) { fim = i + 1; break; }
-  }
-  const todosPontos = base.slice(0, fim);
+  const MAX_SALTO_METROS = 55;
   const N = todosPontos.length;
 
   // Setores pela DISTÂNCIA percorrida
@@ -905,6 +999,7 @@ const TrackMap = ({ trackName, height = 280, ref_, comp, sessId }) => {
     const samples = ersData.samples;
     return samples.slice(0, -1).map((s, i) => {
       const s2 = samples[i + 1];
+      if (Math.hypot(s2.x - s.x, s2.z - s.z) > MAX_SALTO_METROS) return null;
       const [x1, y1] = toSVG(s.x, s.z);
       const [x2, y2] = toSVG(s2.x, s2.z);
       const cor = ERS_CORES[s.mode] || '#888';

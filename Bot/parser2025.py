@@ -984,7 +984,7 @@ corrida_finalizada = False  # controle para não repetir
 def start_udp_listener():
     global corrida_finalizada
     from Bot.jogadores import get_jogadores,JOGADORES
-    from dados.map_performance import atualizar_dados_motion
+    from dados.map_performance import atualizar_dados_motion, limpar_tudo
 
     listener = Listener()
     last_session_uid = None
@@ -997,6 +997,7 @@ def start_udp_listener():
          # ── Reset ao detectar nova sessão ─────────────────────────
         if header.m_session_uid != last_session_uid:
             last_session_uid = header.m_session_uid
+            limpar_tudo()
             for p in JOGADORES:
                 p.grid_position   = 0
                 p.posicao_final   = 0

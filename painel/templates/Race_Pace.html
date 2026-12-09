@@ -12,7 +12,7 @@
         .animate-spin { animation: spin 2s linear infinite; }
     </style>
 </head>
-<body class="bg-gray-100">
+<body class="bg-gray-900 pb-16">
     <div id="root">
         <div style="display: flex; align-items: center; justify-content: center; min-height: 100vh; background: linear-gradient(to bottom right, #1f2937, #991b1b, #1f2937); color: white;">
             <div style="text-align: center;">
@@ -30,8 +30,8 @@
     <script type="text/babel">
         const { useState, useEffect } = React;
         
-        const Trophy = (props) => (
-            <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        const Trophy = ({ size = 24, ...props }) => (
+            <svg {...props} xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
                 <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
                 <path d="M4 22h16"/>
@@ -41,21 +41,21 @@
             </svg>
         );
 
-        const Zap = (props) => (
-            <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        const Zap = ({ size = 24, ...props }) => (
+            <svg {...props} xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
             </svg>
         );
 
-        const Flag = (props) => (
-            <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        const Flag = ({ size = 24, ...props }) => (
+            <svg {...props} xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/>
                 <line x1="4" y1="22" x2="4" y2="15"/>
             </svg>
         );
 
-        const Clock = (props) => (
-            <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        const Clock = ({ size = 24, ...props }) => (
+            <svg {...props} xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="12" cy="12" r="10"/>
                 <polyline points="12 6 12 12 16 14"/>
             </svg>
@@ -71,7 +71,11 @@
             const [consistMode, setConsistMode] = useState('trimmed');   // 🆕 'raw' | 'trimmed'
 
             useEffect(() => {
+                let isMounted = true;
+                let inFlight = false;
                 const fetchDados = async () => {
+                    if (!isMounted || inFlight) return;
+                    inFlight = true;
                     try {
                         const urlParams = new URLSearchParams(window.location.search);
                         const sessaoId = urlParams.get('sessao');
@@ -90,8 +94,13 @@
                         
                         const dados = await response.json();
                         console.log("Dados recebidos:", dados);
+                        if (!isMounted) return;
                         
-                        if (dados.pilotos) {
+                        if (dados.sessao_id != null) {
+                            window.SESSAO_ID = dados.sessao_id;
+                        }
+
+                        if (Array.isArray(dados.pilotos)) {
                             setTotalVoltasSessao(dados.total_voltas_sessao || 0);
                             setRaceData(dados.pilotos);
                         } else if (Array.isArray(dados)) {
@@ -99,13 +108,13 @@
                             setTotalVoltasSessao(maxVoltas);
                             setRaceData(dados);
                         } else {
-                            setRaceData([]);
+                            console.warn("Formato de dados de corrida inválido; mantendo dados atuais.");
                         }
                     } catch (error) {
                         console.error("Erro ao buscar dados:", error);
-                        setRaceData([]);
                     } finally {
-                        setIsLoading(false);
+                        inFlight = false;
+                        if (isMounted) setIsLoading(false);
                     }
                 };
 
@@ -120,6 +129,7 @@
                 }
                 
                 return () => {
+                    isMounted = false;
                     if (interval) clearInterval(interval);
                 };
             }, []);
@@ -184,6 +194,7 @@
                         cvPct: 0,
                         voltasLimpa: 0,
                         voltasTotal: lapTimes ? lapTimes.length : 0,
+                        insuficiente: true,
                     };
                 }
 
@@ -198,7 +209,9 @@
                 // 2) MAD
                 const deviations = sorted.map(t => Math.abs(t - median));
                 const sortedDev  = [...deviations].sort((a, b) => a - b);
-                const mad = sortedDev[Math.floor(n / 2)] || 0;
+                const mad = n % 2
+                    ? sortedDev[Math.floor(n / 2)]
+                    : (sortedDev[n / 2 - 1] + sortedDev[n / 2]) / 2;
 
                 // 3) Filtra outliers (fator 2.5)
                 let clean;
@@ -224,6 +237,7 @@
                     cvPct,
                     voltasLimpa: clean.length,
                     voltasTotal: n,
+                    insuficiente: false,
                 };
             };
 
@@ -287,11 +301,15 @@
                 });
 
             const sortedRacers = [...racers].sort((a, b) => a.racePace - b.racePace);
+            const mostConsistent = racers
+                .filter(r => !r.consistencia.insuficiente)
+                .sort((a, b) => b.consistencia.score - a.consistencia.score)[0] || null;
 
             const formatTime = (seconds) => {
                 if (!seconds || seconds <= 0) return '--:--.---';
-                const mins = Math.floor(seconds / 60);
-                const secs = (seconds % 60).toFixed(3);
+                const totalMs = Math.round(seconds * 1000);
+                const mins = Math.floor(totalMs / 60000);
+                const secs = ((totalMs % 60000) / 1000).toFixed(3);
                 return `${mins}:${secs.padStart(6, '0')}`;
             };
 
@@ -335,7 +353,7 @@
                                 </button>
                             )}
                             <br/>
-                            <a href="/selecionar_sessao" className="mt-6 inline-block bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-6 rounded-lg">
+                            <a href="/" className="mt-6 inline-block bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-6 rounded-lg">
                                 📊 Ver Histórico de Sessões
                             </a>
                         </div>
@@ -437,7 +455,7 @@
                         </div>
 
                         {/* Pódio */}
-                        <div className="grid grid-cols-3 gap-2 md:gap-4 mb-6 md:mb-8 max-w-4xl mx-auto">
+                        <div className="grid grid-cols-3 items-end gap-2 md:gap-4 mb-6 md:mb-8 max-w-4xl mx-auto">
                             {[1, 0, 2].map((sortIdx) => {
                                 if (!sortedRacers[sortIdx]) return <div key={sortIdx}></div>;
                                 const racer = sortedRacers[sortIdx];
@@ -474,8 +492,8 @@
                                     const leaderPace = sortedRacers[0].racePace;
                                     const diff = racer.racePace - leaderPace;
                                     const barWidth = (racer.racePace / maxPace) * 100;
-                                    const cons = racer.consistencia || { score: 0, cvPct: 0, voltasLimpa: 0, voltasTotal: 0 };
-                                    const cCor = corConsist(cons.score);
+                                    const cons = racer.consistencia || { score: 0, cvPct: 0, voltasLimpa: 0, voltasTotal: 0, insuficiente: true };
+                                    const cCor = cons.insuficiente ? '#6b7280' : corConsist(cons.score);
 
                                     return (
                                         <div key={racer.nome} className="group">
@@ -511,17 +529,21 @@
                                                             background: cCor + '22',
                                                             border: `1px solid ${cCor}66`,
                                                         }}
-                                                        title={`Consistência: score ${cons.score.toFixed(1)}/100
+                                                        title={cons.insuficiente ? 'Consistência insuficiente: são necessárias pelo menos 3 voltas.' : `Consistência: score ${cons.score.toFixed(1)}/100
 CV (coef. variação): ±${cons.cvPct.toFixed(2)}%
 Voltas usadas: ${cons.voltasLimpa}/${cons.voltasTotal}
 Modo: ${consistMode === 'raw' ? 'todas as voltas' : 'voltas limpas (outliers removidos)'}`}
                                                     >
-                                                        <span style={{ color: cCor, fontWeight: 700 }}>
-                                                            📊 {cons.score.toFixed(0)}%
-                                                        </span>
-                                                        <span style={{ color: cCor, opacity: 0.75, fontSize: '10px' }}>
-                                                            ±{cons.cvPct.toFixed(1)}%
-                                                        </span>
+                                                        {cons.insuficiente
+                                                            ? <span style={{ color: cCor, fontWeight: 700 }}>—</span>
+                                                            : <>
+                                                                <span style={{ color: cCor, fontWeight: 700 }}>
+                                                                    📊 {cons.score.toFixed(0)}%
+                                                                </span>
+                                                                <span style={{ color: cCor, opacity: 0.75, fontSize: '10px' }}>
+                                                                    ±{cons.cvPct.toFixed(1)}%
+                                                                </span>
+                                                            </>}
                                                     </div>
 
                                                     <div className="flex items-center gap-1 text-green-400 text-xs" title="Melhor volta">
@@ -552,13 +574,15 @@ Modo: ${consistMode === 'raw' ? 'todas as voltas' : 'voltas limpas (outliers rem
                             <div className="bg-gray-800 bg-opacity-90 p-3 rounded-lg">
                                 <p className="text-gray-400 text-xs">📊 Mais Consistente</p>
                                 <p className="text-base md:text-xl font-bold text-purple-400 truncate">
-                                    {[...racers].sort((a, b) => b.consistencia.score - a.consistencia.score)[0]?.nome}
+                                    {mostConsistent?.nome || '—'}
                                 </p>
                                 <p className="text-sm text-white">
-                                    {[...racers].sort((a, b) => b.consistencia.score - a.consistencia.score)[0]?.consistencia.score.toFixed(1)}%
-                                    <span className="text-xs text-purple-300 ml-1">
-                                        (±{[...racers].sort((a, b) => b.consistencia.score - a.consistencia.score)[0]?.consistencia.cvPct.toFixed(2)}%)
-                                    </span>
+                                    {mostConsistent ? `${mostConsistent.consistencia.score.toFixed(1)}%` : '—'}
+                                    {mostConsistent && (
+                                        <span className="text-xs text-purple-300 ml-1">
+                                            (±{mostConsistent.consistencia.cvPct.toFixed(2)}%)
+                                        </span>
+                                    )}
                                 </p>
                             </div>
                             <div className="bg-gray-800 bg-opacity-90 p-3 rounded-lg">
@@ -607,7 +631,7 @@ Modo: ${consistMode === 'raw' ? 'todas as voltas' : 'voltas limpas (outliers rem
      F1 INFO PANEL — 3 ÍCONES (pit stops · bandeiras · danos)
 ════════════════════════════════════════════════════════ -->
 <style>
-#f1ip-bar{display:flex;gap:10px;flex-wrap:wrap;padding:10px 16px;background:#0d0f1c;border-bottom:1px solid #1c1f35;position:sticky;top:0;z-index:8888;}
+#f1ip-bar{display:flex;gap:10px;flex-wrap:wrap;padding:10px 16px;background:#0d0f1c;border-top:1px solid #1c1f35;position:fixed;left:0;right:0;bottom:0;z-index:8888;}
 .f1ip-btn{display:flex;align-items:center;gap:7px;padding:7px 15px;border:none;border-radius:7px;cursor:pointer;font-family:'Titillium Web','Rajdhani',sans-serif;font-size:12px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;transition:opacity .15s;color:#fff;}
 .f1ip-btn:hover{opacity:.8;}
 .f1ip-btn.pit{background:#15151e;border:2px solid #e10600;}
@@ -629,12 +653,12 @@ Modo: ${consistMode === 'raw' ? 'todas as voltas' : 'voltas limpas (outliers rem
 .fchip.VSC{background:#f97316;color:#000;}
 .fchip.AMARELA{background:#eab308;color:#000;}
 .fchip.VERMELHA{background:#e10600;color:#fff;}
-.fchip.Verde{background:#16a34a;color:#fff;}
+.fchip.VERDE{background:#16a34a;color:#fff;}
 .dv{color:#22c55e;font-weight:700;}
 .da{color:#f59e0b;font-weight:700;}
 .dr{color:#e10600;font-weight:700;}
 .dbar{display:inline-block;width:70px;height:7px;border-radius:4px;background:#252840;vertical-align:middle;margin-right:5px;overflow:hidden;}
-.dbf{height:100%;border-radius:4px;}
+.dbf{display:block;height:100%;border-radius:4px;}
 .fempty{color:#6b6e8a;text-align:center;padding:28px;font-style:italic;}
 </style>
 
@@ -690,9 +714,14 @@ Modo: ${consistMode === 'raw' ? 'todas as voltas' : 'voltas limpas (outliers rem
     const ps=d.pilotos||[];
     if(!ps.length)return'<div class="fempty">Nenhum dado de pit stop.</div>';
     const rows=ps.map(p=>{
-      const pits=p.pit_stops||[];
+      const byLap=new Map();
+      for(const stop of p.pit_stops||[]){
+        const lap=String(stop.volta);
+        if(!byLap.has(lap))byLap.set(lap,stop);
+      }
+      const pits=[...byLap.values()].sort((a,b)=>Number(a.volta)-Number(b.volta));
       const vs=pits.length?pits.map(x=>`V${x.volta} <small style="color:#888">(${x.pneu_novo||'?'})</small>`).join(' · '):'<span style="color:#6b6e8a">Sem pit</span>';
-      return`<tr><td>${p.posicao||'—'}</td><td style="font-weight:700">${p.nome}</td><td style="text-align:center;font-size:17px;font-weight:900;color:${p.total_pits>0?'#e10600':'#6b6e8a'}">${p.total_pits}</td><td>${vs}</td></tr>`;
+      return`<tr><td>${p.posicao||'—'}</td><td style="font-weight:700">${p.nome}</td><td style="text-align:center;font-size:17px;font-weight:900;color:${pits.length>0?'#e10600':'#6b6e8a'}">${pits.length}</td><td>${vs}</td></tr>`;
     }).join('');
     return`<table class="fipt"><thead><tr><th>P</th><th>Piloto</th><th>Pits</th><th>Voltas</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
@@ -702,8 +731,8 @@ Modo: ${consistMode === 'raw' ? 'todas as voltas' : 'voltas limpas (outliers rem
     if(!bs.length)return'<div class="fempty">Nenhuma bandeira registrada.</div>';
     const ico={'SC':'🟡 SC','VSC':'🟠 VSC','AMARELA':'🟡 Amarela','VERMELHA':'🔴 Vermelha'};
     const res=d.resumo||{};
-    const chips=Object.entries(res).map(([t,n])=>`<span class="fchip ${t}" style="margin-right:6px">${t}: ${n}×</span>`).join('');
-    const rows=bs.map(b=>`<tr><td><span class="fchip ${b.tipo}">${ico[b.tipo]||b.tipo}</span></td><td>V${b.volta_inicio}${b.volta_fim?` → V${b.volta_fim}`:''}</td><td style="color:#888;font-size:11px">${b.carro_nome||''}</td></tr>`).join('');
+    const chips=Object.entries(res).map(([t,n])=>{const tipo=String(t||'').toUpperCase().trim();return`<span class="fchip ${tipo}" style="margin-right:6px">${tipo}: ${n}×</span>`;}).join('');
+    const rows=bs.map(b=>{const tipo=String(b.tipo||'').toUpperCase().trim();return`<tr><td><span class="fchip ${tipo}">${ico[tipo]||tipo}</span></td><td>V${b.volta_inicio}${b.volta_fim?` → V${b.volta_fim}`:''}</td><td style="color:#888;font-size:11px">${b.carro_nome||''}</td></tr>`;}).join('');
     return`<div style="margin-bottom:12px">${chips}</div><table class="fipt"><thead><tr><th>Tipo</th><th>Voltas</th><th>Carro</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
   function _renderDmg(d){
@@ -769,7 +798,7 @@ Modo: ${consistMode === 'raw' ? 'todas as voltas' : 'voltas limpas (outliers rem
 <style>
 #insta-btn {
   position: fixed;
-  bottom: 22px;
+  bottom: 78px;
   right: 22px;
   z-index: 99999;
   display: flex;
@@ -919,17 +948,18 @@ async function instaCap(outW, outH, label) {
 
   try {
     msg.textContent = 'Renderizando...';
-    const captureScale = Math.max(4, window.devicePixelRatio * 3);
+    const captureScale = 2;
 
     const canvas = await html2canvas(document.body, {
       useCORS: true,
       allowTaint: true,
       scale: captureScale,
-      backgroundColor: getComputedStyle(document.body).backgroundColor || '#07080f',
+      backgroundColor: getComputedStyle(document.body).backgroundColor || '#111827',
       logging: false,
       removeContainer: true,
       imageTimeout: 0,
       letterRendering: true,
+      ignoreElements: (el) => el.id === 'insta-overlay' || el.id === 'insta-btn' || el.id === 'f1ip-bar',
     });
 
     msg.textContent = 'Formatando para Instagram...';
@@ -942,7 +972,7 @@ async function instaCap(outW, outH, label) {
     ctx.imageSmoothingEnabled  = true;
     ctx.imageSmoothingQuality  = 'high';
 
-    ctx.fillStyle = getComputedStyle(document.body).backgroundColor || '#07080f';
+    ctx.fillStyle = getComputedStyle(document.body).backgroundColor || '#111827';
     ctx.fillRect(0, 0, out.width, out.height);
 
     const srcW = canvas.width;
@@ -956,10 +986,10 @@ async function instaCap(outW, outH, label) {
     ctx.drawImage(canvas, dx, dy, dw, dh);
 
     ctx.fillStyle = 'rgba(255,255,255,0.25)';
-    ctx.font = 'bold 18px sans-serif';
+    ctx.font = `bold ${18 * pixelRatio}px sans-serif`;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
-    ctx.fillText('F1 Telemetry', outW - 14, outH - 10);
+    ctx.fillText('F1 Telemetry', out.width - 14 * pixelRatio, out.height - 10 * pixelRatio);
 
     msg.textContent = 'Salvando...';
     const link = document.createElement('a');

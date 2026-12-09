@@ -33,5 +33,26 @@
     "nome_dict": "Madrid",
     "comprimento": 5411,
     "bate_com_dict": false
+  },
+  "27": {
+    "id": 27,
+    "nome_jogo": "Imola",
+    "nome_dict": "imola",
+    "comprimento": 4910,
+    "bate_com_dict": true
+  },
+  "2": {
+    "id": 2,
+    "nome_jogo": "Shanghai",
+    "nome_dict": "shanghai",
+    "comprimento": 5441,
+    "bate_com_dict": true
+  },
+  "12": {
+    "id": 12,
+    "nome_jogo": "Singapore",
+    "nome_dict": "singapore",
+    "comprimento": 4928,
+    "bate_com_dict": true
   }
 }

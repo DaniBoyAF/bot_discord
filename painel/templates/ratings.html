@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <title>Driver Ratings</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js"></script>
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;700;900&display=swap');
@@ -36,13 +37,6 @@
             position: absolute; bottom: 20px; left: 15px; right: 15px;
             display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
         }
-        .stat-box {
-            background: rgba(0,0,0,0.8); border-left: 3px solid; padding: 6px 10px;
-            display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 0.9rem;
-            cursor: help; transition: background 0.2s;
-        }
-        .stat-box:hover { background: rgba(255,255,255,0.1); }
-        
         .card-bg-effect {
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             background: radial-gradient(circle at top right, rgba(255,255,255,0.05) 0%, transparent 60%);
@@ -55,6 +49,41 @@
             border-top: 4px solid;
             border-radius: 8px;
             padding: 15px;
+        }
+        .rating-card {
+            background:
+                radial-gradient(circle at 100% 0, color-mix(in srgb, var(--team-color) 20%, transparent), transparent 42%),
+                linear-gradient(135deg, #1a1a1a 0%, #000 100%);
+            border-color: color-mix(in srgb, var(--tier-color) 55%, #333);
+            cursor: pointer;
+        }
+        .rating-card.tier-gold { --tier-color: #e8c35b; }
+        .rating-card.tier-emerald { --tier-color: #35c98b; }
+        .rating-card.tier-sapphire { --tier-color: #4b9cf5; }
+        .rating-card.tier-graphite { --tier-color: #737b86; }
+        .rating-card.tier-gold .card-bg-effect { background: radial-gradient(circle at top right, rgba(232,195,91,.19), transparent 62%); }
+        .rating-card.tier-emerald .card-bg-effect { background: radial-gradient(circle at top right, rgba(53,201,139,.16), transparent 62%); }
+        .rating-card.tier-sapphire .card-bg-effect { background: radial-gradient(circle at top right, rgba(75,156,245,.16), transparent 62%); }
+        .rating-card.tier-graphite .card-bg-effect { background: radial-gradient(circle at top right, rgba(115,123,134,.13), transparent 62%); }
+        .rating-card.is-selected { outline: 2px solid var(--team-color); outline-offset: 3px; }
+        .rating-card.chart-highlight { animation: card-pulse 1.2s ease-out; }
+        @keyframes card-pulse {
+            0%, 100% { box-shadow: 0 4px 15px rgba(0,0,0,.5); }
+            35% { box-shadow: 0 0 28px rgba(255,255,255,.9); }
+        }
+        .stat-meter { background: rgba(0,0,0,0.72); padding: 5px 8px; border-radius: 4px; }
+        .stat-meter-track { height: 5px; background: #292929; border-radius: 999px; overflow: hidden; }
+        .stat-meter-fill { height: 100%; border-radius: inherit; transition: width 0.35s ease; }
+        .chart-panel {
+            background: linear-gradient(135deg, rgba(20,20,20,.96), rgba(8,8,8,.98));
+            border: 1px solid #333;
+            border-radius: 10px;
+        }
+        .chart-wrap { position: relative; height: 300px; }
+        .sort-button.is-active { color: white; border-color: #e10600; background: rgba(225,6,0,.18); }
+        .comparison-delta { border: 1px solid #333; background: rgba(0,0,0,.55); }
+        @supports not (background: color-mix(in srgb, red, transparent)) {
+            .rating-card { border-color: #444; }
         }
     </style>
 </head>
@@ -76,6 +105,25 @@
 
         <!-- HALL DA FAMA -->
         <div id="hall-of-fame" class="hidden mb-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+
+        <section id="ratings-analytics" class="chart-panel hidden p-5 mb-8">
+            <h2 class="text-xl font-black italic tracking-wide mb-4">ANÁLISE DE DESEMPENHO</h2>
+            <p id="chart-unavailable" class="hidden text-amber-300 text-sm mb-4">
+                Gráficos interativos indisponíveis: não foi possível carregar Chart.js.
+            </p>
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                <div class="min-w-0">
+                    <h3 class="font-bold text-sm text-gray-300 mb-2">PAC × CON — perfil do grid</h3>
+                    <div class="chart-wrap"><canvas id="pace-consistency-chart"></canvas></div>
+                </div>
+                <div class="min-w-0">
+                    <h3 class="font-bold text-sm text-gray-300 mb-2">COMPARADOR 1×1</h3>
+                    <p id="comparison-hint" class="text-xs text-gray-500 mb-2">Clique em dois cards para comparar os atributos.</p>
+                    <div class="chart-wrap"><canvas id="driver-comparison-chart"></canvas></div>
+                    <div id="comparison-deltas" class="flex flex-wrap gap-2 mt-3"></div>
+                </div>
+            </div>
+        </section>
         
         <div id="loading-msg" class="text-center text-gray-500 text-xl font-bold mt-20 hidden">
             Calculando notas... Aguarde.
@@ -83,6 +131,29 @@
         <div id="empty-msg" class="text-center text-red-500 text-xl font-bold mt-20 hidden">
             Nenhuma corrida encontrada.
         </div>
+
+        <section id="card-controls" class="hidden mb-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-gray-500 mr-1">Ordenar:</span>
+                    <button class="sort-button is-active rounded border border-gray-700 px-3 py-1 text-xs font-bold text-gray-300" data-sort="ovr" onclick="ordenarPor('ovr')">OVR</button>
+                    <button class="sort-button rounded border border-gray-700 px-3 py-1 text-xs font-bold text-gray-300" data-sort="pac" onclick="ordenarPor('pac')">PAC</button>
+                    <button class="sort-button rounded border border-gray-700 px-3 py-1 text-xs font-bold text-gray-300" data-sort="rac" onclick="ordenarPor('rac')">RAC</button>
+                    <button class="sort-button rounded border border-gray-700 px-3 py-1 text-xs font-bold text-gray-300" data-sort="con" onclick="ordenarPor('con')">CON</button>
+                    <button class="sort-button rounded border border-gray-700 px-3 py-1 text-xs font-bold text-gray-300" data-sort="pot" onclick="ordenarPor('pot')">POT</button>
+                </div>
+                <div class="flex flex-wrap items-center gap-4">
+                    <input id="driver-search" type="search" placeholder="Buscar piloto ou equipe"
+                           class="w-56 rounded border border-gray-700 bg-gray-900 px-3 py-2 text-sm text-white outline-none focus:border-red-500"
+                           oninput="atualizarFiltrosCards()">
+                    <label class="flex items-center gap-2 text-xs font-bold text-gray-400">
+                        <input id="hide-reserves" type="checkbox" class="accent-red-600" onchange="atualizarFiltrosCards()">
+                        Ocultar reservas (&lt; 50% das corridas)
+                    </label>
+                    <span id="cards-count" class="text-xs text-gray-500"></span>
+                </div>
+            </div>
+        </section>
 
         <div id="cards-container" class="flex flex-wrap gap-6 justify-center"></div>
     </div>
@@ -105,6 +176,45 @@
         let statsPilotos = {};
         let pilotosCalculados = []; 
         let totalCorridasTemporada = 0;
+        let totalEtapasDisputadas = 0;
+        let pacSessoesPorEtapa = {};
+        let conSessoesPorEtapa = {};
+        let potSessoesPorEtapa = {};
+        let racSessoesPorEtapa = {};
+        let sortKey = 'ovr';
+        let driversForComparison = [];
+        let paceConsistencyChart = null;
+        let driverComparisonChart = null;
+
+        function escapeHTML(value) {
+            return String(value ?? '').replace(/[&<>"']/g, char => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[char]);
+        }
+
+        function isPilotoBloqueado(nome) {
+            const nomeNormalizado = String(nome || '').toLocaleLowerCase();
+            return BLOCKED_DRIVERS.some(driver =>
+                nomeNormalizado.includes(driver.toLocaleLowerCase())
+            );
+        }
+
+        function isEquipeConhecida(equipe) {
+            return !['', '?', 'f1', 'unknown', 'desconhecido']
+                .includes(String(equipe || '').trim().toLocaleLowerCase());
+        }
+
+        // Fetch seguro: nunca lança erro, devolve o fallback se falhar ou não for JSON.
+        async function fetchJSON(url, fallback) {
+            try {
+                const r = await fetch(url);
+                if (!r.ok) return fallback;
+                return await r.json();
+            } catch (e) {
+                console.warn('Falha ao buscar', url, e);
+                return fallback;
+            }
+        }
 
         async function carregarTemporadas() {
             try {
@@ -112,91 +222,181 @@
                 const temps = await resp.json();
                 const sel = document.getElementById('sel-temp-rating');
                 sel.innerHTML = '<option value="">Selecione...</option>';
-                temps.forEach(t => { sel.innerHTML += `<option value="${t.id}">${t.nome}</option>`; });
+                temps.forEach(t => { sel.innerHTML += `<option value="${escapeHTML(t.id)}">${escapeHTML(t.nome)}</option>`; });
                 if (temps.length > 0) { sel.value = temps[0].id; calcularRatings(); }
             } catch (e) { console.error(e); }
         }
 
         function initPiloto(nome) {
-            if (BLOCKED_DRIVERS.some(b => nome.toLowerCase().includes(b.toLowerCase()))) return false;
+            if (isPilotoBloqueado(nome)) return false;
             if (!statsPilotos[nome]) {
                 statsPilotos[nome] = {
                     nome: nome,
-                    voltasSemSC: [],              
-                    melhoresVoltas: [],           // NOVO: Guarda a melhor volta de cada corrida
-                    somaConsistencia: 0,          
-                    corridasComConsistencia: 0,   
-                    racScoreTotal: 0,             
-                    overtakesFeitas: 0,           
-                    overtakesLevadas: 0,          
-                    lapsDownTotal: 0,
-                    penalidadesTotal: 0,
                     corridasParticipadas: 0,
-                    equipe: "F1"
+                    corridasCompletas: 0,
+                    dnfs: 0,
+                    etapasParticipadas: new Set(),
+                    etapasCompletas: new Set(),
+                    teamColor: null,
+                    equipe: "?"
                 };
             }
             return true;
         }
 
-        const calcMediaComparar = (voltas) => {
-            const raw = voltas.filter(v => v && v > 1 && v < 300);
-            if (!raw.length) return null;
-            const ordenado = [...raw].sort((a, b) => a - b);
-            const mediana  = ordenado[Math.floor(ordenado.length / 2)];
-            const limpo = raw.filter(v => v <= mediana * 1.10 && v >= mediana * 0.90);
-            return limpo.length ? limpo.reduce((a, b) => a + b, 0) / limpo.length : null;
-        };
+        function acumularNotaEtapa(destino, etapaId, nome, nota) {
+            if (!Number.isFinite(nota)) return;
+            if (!destino[etapaId]) destino[etapaId] = {};
+            if (!destino[etapaId][nome]) destino[etapaId][nome] = { soma: 0, sessoes: 0 };
+            destino[etapaId][nome].soma += nota;
+            destino[etapaId][nome].sessoes += 1;
+        }
 
-               async function calcularRatings() {
+        function consolidarPontuacaoEtapas(sessoesPorEtapa) {
+            const resultado = {};
+            Object.values(sessoesPorEtapa).forEach(pilotosEtapa => {
+                Object.entries(pilotosEtapa).forEach(([nome, dados]) => {
+                    if (!dados.sessoes) return;
+                    if (!resultado[nome]) resultado[nome] = { soma: 0, etapas: 0 };
+                    resultado[nome].soma += dados.soma / dados.sessoes;
+                    resultado[nome].etapas += 1;
+                });
+            });
+            return resultado;
+        }
+
+        function atribuirNotasRank(ranking, obterValor, propriedade) {
+            for (let inicio = 0; inicio < ranking.length;) {
+                let fim = inicio + 1;
+                while (fim < ranking.length && obterValor(ranking[fim]) === obterValor(ranking[inicio])) fim++;
+                const posicaoMedia = (inicio + fim - 1) / 2;
+                const nota = ranking.length === 1
+                    ? 100
+                    : Math.round(100 - (posicaoMedia / (ranking.length - 1)) * 60);
+                for (let i = inicio; i < fim; i++) ranking[i][propriedade] = nota;
+                inicio = fim;
+            }
+        }
+
+        function aplicarConfianca(notaBruta, corridasPiloto, totalCorridas, notaAncora = 50) {
+            if (!Number.isFinite(notaBruta)) return 0;
+            const meta = Math.max(1, Math.ceil(totalCorridas * 0.55));
+            if (corridasPiloto >= meta) return Math.round(notaBruta);
+
+            const base = Math.min(notaBruta, notaAncora);
+            const ajustada = (
+                corridasPiloto * notaBruta +
+                (meta - corridasPiloto) * base
+            ) / meta;
+            return Math.round(ajustada);
+        }
+
+        function calcularNotaDNFProporcional(notaBase, fracaoCorrida) {
+            if (!Number.isFinite(notaBase)) return 40;
+            const base = Math.max(40, Math.min(100, notaBase));
+            const fracao = Math.max(0, Math.min(1, Number(fracaoCorrida) || 0));
+            return Math.round(Math.min(65, 40 + (base - 40) * (fracao * 0.60)));
+        }
+
+        function calcularNotaRACAbsoluta(piloto) {
+            const grid = Number(piloto.grid) || 0;
+            const posFinal = Number(piloto.posFinal) || 0;
+            const delta = grid > 0 && posFinal > 0 ? grid - posFinal : 0;
+            const ptsDelta = delta >= 0
+                ? Math.min(24, delta * 4)
+                : Math.max(-28, delta * 4);
+
+            let bonusPos = 0;
+            if (piloto.completou !== false && posFinal > 0) {
+                if (posFinal === 1) bonusPos = 22;
+                else if (posFinal === 2) bonusPos = 17;
+                else if (posFinal === 3) bonusPos = 13;
+                else if (posFinal <= 5) bonusPos = 8;
+                else if (posFinal <= 10) bonusPos = 4;
+            }
+
+            const saldoOvertakes = (piloto.overtakesFeitas || 0) - (piloto.overtakesLevadas || 0);
+            const ptsOvertakes = Math.max(-8, Math.min(8, saldoOvertakes * 1.5));
+            const penDesc = Math.min(18, Math.abs(Number(piloto.penalidadePts) || 0) * 2);
+
+            let nota = 68 + ptsDelta + bonusPos + ptsOvertakes - penDesc;
+            if (piloto.completou === false) nota = Math.min(50, nota - 12);
+            return Math.max(40, Math.min(100, Math.round(nota * 10) / 10));
+        }
+
+        function calcularNotaPOTAbsoluta(melhorVolta, melhorVoltaReferencia) {
+            if (!Number.isFinite(melhorVolta) || melhorVolta <= 0 ||
+                !Number.isFinite(melhorVoltaReferencia) || melhorVoltaReferencia <= 0) {
+                return 40;
+            }
+            const gapPct = Math.max(0, ((melhorVolta - melhorVoltaReferencia) / melhorVoltaReferencia) * 100);
+            return Math.max(40, Math.min(100, 100 - gapPct * 18));
+        }
+
+        async function calcularRatings() {
             const tempId = document.getElementById('sel-temp-rating').value;
             const container = document.getElementById('cards-container');
             const loading = document.getElementById('loading-msg');
             const empty = document.getElementById('empty-msg');
             const hall = document.getElementById('hall-of-fame');
 
-            if (!tempId) { container.innerHTML = ''; empty.classList.add('hidden'); hall.classList.add('hidden'); return; }
+            empty.textContent = 'Nenhuma corrida encontrada.';
+
+            if (!tempId) {
+                container.innerHTML = '';
+                empty.classList.add('hidden');
+                hall.classList.add('hidden');
+                document.getElementById('ratings-analytics').classList.add('hidden');
+                document.getElementById('card-controls').classList.add('hidden');
+                return;
+            }
 
             container.innerHTML = '';
             loading.classList.remove('hidden');
             empty.classList.add('hidden');
             hall.classList.add('hidden');
+            document.getElementById('ratings-analytics').classList.add('hidden');
+            document.getElementById('card-controls').classList.add('hidden');
             statsPilotos = {};
+            driversForComparison = [];
 
             try {
-                const respSess = await fetch('/historico_sessoes');
-                const todasSessoes = await respSess.json();
-                
-                const respEtapas = await fetch(`/api/etapas/${tempId}`);
-                const etapasDaTemp = await respEtapas.json();
-                const idsEtapas = etapasDaTemp.map(e => e.id);
+                const todasSessoes = await fetchJSON('/historico_sessoes', []);
+                const etapasDaTemp = await fetchJSON(`/api/etapas/${tempId}`, []);
+                const idsEtapas = (Array.isArray(etapasDaTemp) ? etapasDaTemp : []).map(e => e.id);
 
-                const corridas = todasSessoes.filter(s => {
+                const corridas = (Array.isArray(todasSessoes) ? todasSessoes : []).filter(s => {
                     const isEtapa = idsEtapas.includes(s.etapa_id);
                     const tipo = (s.tipo_sessao || '').toLowerCase();
                     return isEtapa && (tipo.includes('race') || tipo.includes('corrida') || tipo.includes('sprint'));
                 });
 
                 totalCorridasTemporada = corridas.length;
+                totalEtapasDisputadas = new Set(corridas.map(c => String(c.etapa_id))).size;
+                pacSessoesPorEtapa = {};
+                conSessoesPorEtapa = {};
+                potSessoesPorEtapa = {};
+                racSessoesPorEtapa = {};
                 if (totalCorridasTemporada === 0) { loading.classList.add('hidden'); empty.classList.remove('hidden'); return; }
 
                 // 1. COLETA DE DADOS E CÁLCULO (Idêntico ao Comparar.html)
                 for (const corrida of corridas) {
                     const [rawVoltas, pits, danosCarro, danosPorVolta, racePos, bandeiras, clima, penalidades, stintsData] = await Promise.all([
-                        fetch(`/dados_voltas/${corrida.id}`).then(r => r.json()),
-                        fetch(`/api/pit_stops/${corrida.id}`).then(r => r.json()).catch(() => ({ pilotos: [] })),
-                        fetch(`/api/danos_carro/${corrida.id}`).then(r => r.json()).catch(() => ({ pilotos: [] })),
-                        fetch(`/api/danos_por_volta/${corrida.id}`).then(r => r.json()).catch(() => ({ pilotos: [] })),
-                        fetch(`/api/race_positions/${corrida.id}`).then(r => r.json()).catch(() => ({ pilotos: [] })),
-                        fetch(`/api/bandeiras/${corrida.id}`).then(r => r.json()).catch(() => ({ bandeiras: [] })),
-                        fetch(`/api/clima_por_volta/${corrida.id}`).then(r => r.json()).catch(() => ({ periodos: [] })),
-                        fetch(`/api/penalidades/${corrida.id}`).then(r => r.json()).catch(() => []),
-                        fetch(`/dados_stints/${corrida.id}`).then(r => r.json()).catch(() => ({ pilotos: [] })),
+                        fetchJSON(`/dados_voltas/${corrida.id}`, { pilotos: [] }),
+                        fetchJSON(`/api/pit_stops/${corrida.id}`, { pilotos: [] }),
+                        fetchJSON(`/api/danos_carro/${corrida.id}`, { pilotos: [] }),
+                        fetchJSON(`/api/danos_por_volta/${corrida.id}`, { pilotos: [] }),
+                        fetchJSON(`/api/race_positions/${corrida.id}`, { pilotos: [] }),
+                        fetchJSON(`/api/bandeiras/${corrida.id}`, { bandeiras: [] }),
+                        fetchJSON(`/api/clima_por_volta/${corrida.id}`, { periodos: [] }),
+                        fetchJSON(`/api/penalidades/${corrida.id}`, []),
+                        fetchJSON(`/dados_stints/${corrida.id}`, { pilotos: [] }),
                     ]);
 
                     // Monta Set de voltas afetadas (Lógica do Comparar)
                     const NORMAIS = new Set(['Verde', 'Nenhum', 'Azul']);
                     const voltasAfetadas = new Set();
-                    (bandeiras.bandeiras || []).forEach(b => {
+                    ((bandeiras && bandeiras.bandeiras) || []).forEach(b => {
                         if (NORMAIS.has(b.tipo)) return;
                         const ini = b.volta_inicio || 0;
                         const fim = b.volta_fim || ini;
@@ -205,21 +405,23 @@
 
                     // Mapas auxiliares (Lógica do Comparar)
                     const danoMap = {};
-                    (danosCarro.pilotos || []).forEach(p => { danoMap[p.nome] = p.danos || {}; });
+                    ((danosCarro && danosCarro.pilotos) || []).forEach(p => { danoMap[p.nome] = p.danos || {}; });
 
                     const histMap = {};
-                    (danosPorVolta.pilotos || []).forEach(p => {
+                    ((danosPorVolta && danosPorVolta.pilotos) || []).forEach(p => {
                         histMap[p.nome] = {};
                         (p.voltas || []).forEach(v => { histMap[p.nome][v.numero_volta] = v; });
                     });
 
                     const posMap = {};
                     const liderancaMap = {};
-                    (racePos.pilotos || []).forEach(p => {
+                    ((racePos && racePos.pilotos) || []).forEach(p => {
                         posMap[p.nome] = {
                             grid:  p.grid_position || null,
                             final: p.pos_final     || null,
                             posicoes: p.posicoes || {},
+                            equipe: p.equipe || p.nome_equipe || '?',
+                            teamColor: p.team_color || p.cor || null,
                         };
                         const posicoes = p.posicoes || {};
                         const voltasNums = Object.keys(posicoes).map(Number).filter(v => v > 0);
@@ -228,120 +430,207 @@
 
                     const periodosChuvaData = Array.isArray(clima) ? clima : (clima?.periodos || []);
                     const penalidadesData = Array.isArray(penalidades) ? penalidades : [];
-                    const deltaLider = rawVoltas.sessao?.delta_lider ?? null;
+                    const deltaLider = rawVoltas?.sessao?.delta_lider ?? null;
 
                     // 1.1 Roda o transformDadosVoltas
-                    const pilotosTransformados = transformDadosVoltasJS(rawVoltas, stintsData, voltasAfetadas);
+                    const pilotosTransformados = transformDadosVoltasJS(
+                        rawVoltas || {}, stintsData || {}, voltasAfetadas, posMap
+                    ).filter(p => !isPilotoBloqueado(p.nome));
 
                     // 1.2 Roda o cálculo do PerformanceView
                     const notasPerformance = calcularPerformanceViewJS(pilotosTransformados, corrida.tipo_sessao, danoMap, histMap, posMap, liderancaMap, voltasAfetadas, deltaLider, periodosChuvaData, penalidadesData);
 
+                    const etapaId = String(corrida.etapa_id);
+                    const finalistasPAC = notasPerformance.filter(np =>
+                        np.completou === true && np.temRitmo && Number.isFinite(np.tot) && np.tot > 0
+                    );
+                    const referenciaPAC = finalistasPAC.length
+                        ? finalistasPAC
+                        : notasPerformance.filter(np =>
+                            np.temRitmo && Number.isFinite(np.tot) && np.tot > 0
+                        );
+                    const temposReferenciaPAC = referenciaPAC
+                        .map(np => np.tot)
+                        .sort((a, b) => a - b);
+                    const medianaPAC = temposReferenciaPAC.length
+                        ? temposReferenciaPAC[Math.floor(temposReferenciaPAC.length / 2)]
+                        : 0;
+                    const temposValidosPAC = temposReferenciaPAC.filter(t => t >= medianaPAC * 0.85);
+                    const bestTot = temposValidosPAC.length
+                        ? temposValidosPAC[0]
+                        : (temposReferenciaPAC[0] || null);
+                    const rankingPAC = [...finalistasPAC].sort((a, b) => a.tot - b.tot);
+                    atribuirNotasRank(rankingPAC, np => np.tot, 'notaRankPAC');
+                    rankingPAC.forEach(np => {
+                        const gapPct = Math.max(0, ((np.tot - bestTot) / bestTot) * 100);
+                        const notaGap = Math.max(40, Math.min(100, 100 - gapPct * 15));
+                        const notaPACCorrida = Math.round(notaGap * 0.60 + np.notaRankPAC * 0.40);
+                        acumularNotaEtapa(pacSessoesPorEtapa, etapaId, np.nome, notaPACCorrida);
+                    });
+                    notasPerformance.filter(np => !np.completou).forEach(np => {
+                        let notaPAC = 40;
+                        if (np.temRitmo && bestTot && Number.isFinite(np.tot) && np.tot > 0) {
+                            const gapPct = Math.max(0, ((np.tot - bestTot) / bestTot) * 100);
+                            const notaGapDNF = Math.max(40, Math.min(100, 100 - gapPct * 15));
+                            notaPAC = calcularNotaDNFProporcional(notaGapDNF, np.fracaoCorrida);
+                        }
+                        acumularNotaEtapa(pacSessoesPorEtapa, etapaId, np.nome, notaPAC);
+                    });
+
+                    const rankingCON = notasPerformance
+                        .filter(np =>
+                            np.completou === true &&
+                            np.temRitmo &&
+                            Number.isFinite(np.cvPct) &&
+                            np.cvPct >= 0 &&
+                            Number.isFinite(np.consistencia)
+                        )
+                        .sort((a, b) => a.cvPct - b.cvPct);
+                    atribuirNotasRank(rankingCON, np => np.cvPct, 'notaRankCON');
+                    rankingCON.forEach(np => {
+                        const notaCONCorrida = Math.round(np.consistencia * 0.60 + np.notaRankCON * 0.40);
+                        acumularNotaEtapa(conSessoesPorEtapa, etapaId, np.nome, notaCONCorrida);
+                    });
+                    notasPerformance.filter(np => !np.completou).forEach(np => {
+                        let notaCON = 40;
+                        if (np.temRitmo && Number.isFinite(np.consistencia)) {
+                            notaCON = calcularNotaDNFProporcional(np.consistencia, np.fracaoCorrida);
+                        }
+                        acumularNotaEtapa(conSessoesPorEtapa, etapaId, np.nome, notaCON);
+                    });
+
+                    const participantesPOT = notasPerformance.filter(np =>
+                        !isPilotoBloqueado(np.nome) &&
+                        Number.isFinite(np.melhorVolta) &&
+                        np.melhorVolta > 0
+                    );
+                    if (participantesPOT.length) {
+                        const temposLap = participantesPOT.map(np => np.melhorVolta).sort((a, b) => a - b);
+                        const medLap = temposLap[Math.floor(temposLap.length / 2)];
+                        const saneLap = temposLap.filter(tempo => tempo >= medLap * 0.85);
+                        const bestLap = saneLap.length ? saneLap[0] : temposLap[0];
+                        const rankingPOT = [...participantesPOT].sort((a, b) => a.melhorVolta - b.melhorVolta);
+                        atribuirNotasRank(rankingPOT, np => np.melhorVolta, 'notaRankPOT');
+
+                        rankingPOT.forEach(np => {
+                            const notaGap = calcularNotaPOTAbsoluta(np.melhorVolta, bestLap);
+                            const notaPOTCorrida = Math.round(notaGap * 0.60 + np.notaRankPOT * 0.40);
+                            if (!potSessoesPorEtapa[etapaId]) potSessoesPorEtapa[etapaId] = {};
+                            if (!potSessoesPorEtapa[etapaId][np.nome]) {
+                                potSessoesPorEtapa[etapaId][np.nome] = { soma: 0, sessoes: 0 };
+                            }
+                            potSessoesPorEtapa[etapaId][np.nome].soma += notaPOTCorrida;
+                            potSessoesPorEtapa[etapaId][np.nome].sessoes += 1;
+                        });
+                    }
+
+                    const rankingRAC = notasPerformance
+                        .filter(np => !isPilotoBloqueado(np.nome))
+                        .map(np => ({ ...np, racAbs: calcularNotaRACAbsoluta(np) }))
+                        .sort((a, b) => b.racAbs - a.racAbs);
+                    atribuirNotasRank(rankingRAC, np => np.racAbs, 'notaRankRAC');
+                    rankingRAC.forEach(np => {
+                        const notaRACCorrida = Math.round(np.racAbs * 0.60 + np.notaRankRAC * 0.40);
+                        if (!racSessoesPorEtapa[etapaId]) racSessoesPorEtapa[etapaId] = {};
+                        if (!racSessoesPorEtapa[etapaId][np.nome]) {
+                            racSessoesPorEtapa[etapaId][np.nome] = { soma: 0, sessoes: 0 };
+                        }
+                        racSessoesPorEtapa[etapaId][np.nome].soma += notaRACCorrida;
+                        racSessoesPorEtapa[etapaId][np.nome].sessoes += 1;
+                    });
+
                     // Salva a nota e os stats para o ranking
                     notasPerformance.forEach(np => {
                         if (!initPiloto(np.nome)) return;
+                        const st = statsPilotos[np.nome];
                         
-                        if (np.equipe) statsPilotos[np.nome].equipe = np.equipe;
-                        statsPilotos[np.nome].corridasParticipadas += 1;
-                        
-                        // Guarda a nota da sessão (0 a 24)
-                        if (!statsPilotos[np.nome].sessionScores) statsPilotos[np.nome].sessionScores = [];
-                        statsPilotos[np.nome].sessionScores.push(np.scoreFinal);
-
-                        // Guarda os valores brutos para o Rankeamento (PAC, CON, POT, RAC)
-                        if (!statsPilotos[np.nome].voltasSemSC) statsPilotos[np.nome].voltasSemSC = [];
-                        statsPilotos[np.nome].voltasSemSC.push(np.tot); // Média limpa
-                        
-                        if (!statsPilotos[np.nome].melhoresVoltas) statsPilotos[np.nome].melhoresVoltas = [];
-                        statsPilotos[np.nome].melhoresVoltas.push(np.melhorVolta);
-
-                        if (!statsPilotos[np.nome].consistencias) statsPilotos[np.nome].consistencias = [];
-                        statsPilotos[np.nome].consistencias.push(np.consistencia);
-                        
-                        // RAC Score (Posições + Ultrapassagens)
-                        statsPilotos[np.nome].racScoreTotal += np.racScore;
-                        statsPilotos[np.nome].overtakesFeitas += np.overtakesFeitas;
-                        statsPilotos[np.nome].overtakesLevadas += np.overtakesLevadas;
+                        if (isEquipeConhecida(np.equipe)) st.equipe = np.equipe;
+                        if (np.teamColor && np.teamColor.toLowerCase() !== '#888888') {
+                            st.teamColor = np.teamColor;
+                        }
+                        st.corridasParticipadas += 1;
+                        if (np.completou === true) {
+                            st.corridasCompletas += 1;
+                            st.etapasCompletas.add(etapaId);
+                        }
+                        else st.dnfs += 1;
+                        st.etapasParticipadas.add(etapaId);
                     });
                 }
 
-                // 2. CALCULAR MÉDIAS DA TEMPORADA E RANKS (Para os cards e Hall da Fama)
+                const pacPontosPorPiloto = consolidarPontuacaoEtapas(pacSessoesPorEtapa);
+                const conPontosPorPiloto = consolidarPontuacaoEtapas(conSessoesPorEtapa);
+                const potPontosPorPiloto = consolidarPontuacaoEtapas(potSessoesPorEtapa);
+                const racPontosPorPiloto = consolidarPontuacaoEtapas(racSessoesPorEtapa);
+                const fecharAtributo = (acumulado, nome, amostraConfianca) => {
+                    const dados = acumulado[nome];
+                    if (!dados || dados.etapas <= 0) {
+                        return aplicarConfianca(40, amostraConfianca, totalEtapasDisputadas);
+                    }
+                    return aplicarConfianca(
+                        dados.soma / dados.etapas,
+                        amostraConfianca,
+                        totalEtapasDisputadas
+                    );
+                };
+
+                // 2. PREPARAR PILOTOS COM PARTICIPAÇÃO
                 let validosParaRank = [];
                 
                 Object.values(statsPilotos).forEach(st => {
-                    // Média de Ritmo Limpo
-                    st.ritmoMedio = calcMediaComparar(st.voltasSemSC) || 999;
-                    // Média de Consistência
-                    st.mediaConsistencia = st.consistencias.length > 0 ? (st.consistencias.reduce((a,b)=>a+b,0) / st.consistencias.length) : 0;
-                    // Média de Potencial (Melhores voltas)
-                    st.mediaPot = calcMediaComparar(st.melhoresVoltas) || 999;
-                    
-                    // RAC Total (Posições + Ultrapassagens)
-                    st.racScoreTotal += (st.overtakesFeitas * 0.5) - (st.overtakesLevadas * 0.2);
-
-                    // Média das Notas Finais (0 a 24)
-                    if (st.sessionScores && st.sessionScores.length > 0) {
-                        const somaScores = st.sessionScores.reduce((a, b) => a + b, 0);
-                        st.mediaSessionScore = somaScores / st.sessionScores.length;
-                    } else {
-                        st.mediaSessionScore = 0;
-                    }
-
                     if (st.corridasParticipadas > 0) validosParaRank.push(st);
                 });
-
-                const totalPilotos = validosParaRank.length;
-
-                const rankPace = [...validosParaRank].sort((a,b) => a.ritmoMedio - b.ritmoMedio);
-                const rankRAC = [...validosParaRank].sort((a,b) => b.racScoreTotal - a.racScoreTotal);
-                const rankPOT = [...validosParaRank].sort((a,b) => a.mediaPot - b.mediaPot);
-
-                rankPace.forEach((st, index) => { st.posPace = index + 1; });
-                rankRAC.forEach((st, index) => { st.posRAC = index + 1; });
-                rankPOT.forEach((st, index) => { st.posPOT = index + 1; });
 
                 // 3. NOTAS FINAIS (O Visual do Card)
                 pilotosCalculados = [];
                 
                 validosParaRank.forEach(st => {
-                    const calcNotaRank = (pos) => {
-                        if (totalPilotos <= 1) return 100;
-                        return Math.round(100 - ((pos - 1) / (totalPilotos - 1)) * 60);
-                    };
+                    const pac = fecharAtributo(pacPontosPorPiloto, st.nome, st.etapasCompletas.size);
+                    const con = fecharAtributo(conPontosPorPiloto, st.nome, st.etapasCompletas.size);
+                    const pot = fecharAtributo(potPontosPorPiloto, st.nome, st.etapasParticipadas.size);
+                    const rac = fecharAtributo(racPontosPorPiloto, st.nome, st.etapasParticipadas.size);
 
-                    let pac = calcNotaRank(st.posPace);
-                    let con = Math.round(st.mediaConsistencia);
-                    let rac = calcNotaRank(st.posRAC);
-                    let pot = calcNotaRank(st.posPOT);
-
-                    // 🎯 OVR FINAL: Média das notas do Comparar (0-24) convertida para 0-100
-                    const taxaPresenca = st.corridasParticipadas / totalCorridasTemporada;
-                    const multPresenca = 0.5 + (0.5 * taxaPresenca); 
-                    
-                    let ovrFinal = Math.round((st.mediaSessionScore / 24) * 100 * multPresenca);
-                    ovrFinal = Math.max(0, Math.min(100, ovrFinal));
-
+                    // OVR FINAL: média das 4 notas
+                    const ovrFinal = Math.round((pac + rac + con + pot) / 4);
                     pilotosCalculados.push({
                         nome: st.nome,
                         equipe: st.equipe,
+                        teamColor: st.teamColor,
                         pac, rac, con, pot, 
                         ovr: ovrFinal,
-                        corridas: st.corridasParticipadas
+                        corridas: st.corridasParticipadas,
+                        etapasParticipadas: st.etapasParticipadas.size,
+                        corridasCompletas: st.corridasCompletas,
+                        dnfs: st.dnfs,
                     });
                 });
 
                 pilotosCalculados.sort((a, b) => b.ovr - a.ovr);
+
+                if (pilotosCalculados.length === 0) {
+                    loading.classList.add('hidden');
+                    empty.textContent = 'Nenhum piloto elegível encontrado nesta temporada.';
+                    empty.classList.remove('hidden');
+                    return;
+                }
+
                 renderizarCards();
                 renderizarHallDaFama();
+                document.getElementById('ratings-analytics').classList.remove('hidden');
+                document.getElementById('card-controls').classList.remove('hidden');
+                renderizarGraficos();
                 loading.classList.add('hidden');
 
             } catch (e) {
                 console.error("Erro no cálculo:", e);
                 loading.classList.add('hidden');
+                empty.textContent = "Erro no cálculo: " + (e && e.message ? e.message : e);
+                empty.classList.remove('hidden');
             }
         }
 
         // ═══════════════════════════════════════════════════════════════
-        // 🆕 FUNÇÕES PORTADAS DO COMPARAR.HTML (100% FIEL)
+        // FUNÇÕES PORTADAS DO COMPARAR.HTML
         // ═══════════════════════════════════════════════════════════════
 
         function calcSetorLimpoJS(voltas, campo, voltasAfetadas) {
@@ -361,11 +650,32 @@
             return Math.round(usar.reduce((a,b)=>a+b,0) / usar.length * 1000) / 1000;
         }
 
-        function transformDadosVoltasJS(raw, stintsData, voltasAfetadas) {
+        function transformDadosVoltasJS(raw, stintsData, voltasAfetadas, posMap = {}) {
             const stintsPorPiloto = {};
-            (stintsData.pilotos || []).forEach(p => { stintsPorPiloto[p.nome] = p.stints || []; });
+            ((stintsData && stintsData.pilotos) || []).forEach(p => { stintsPorPiloto[p.nome] = p.stints || []; });
+            const posicoesPorNome = new Map(
+                Object.entries(posMap || {}).map(([nome, pos]) => [String(nome).trim().toLowerCase(), pos])
+            );
+            const listaBase = [...((raw && raw.pilotos) || [])];
+            const nomesIncluidos = new Set(
+                listaBase.map(p => String(p.nome || '').trim().toLowerCase())
+            );
 
-            return (raw.pilotos || []).map((p, idx) => {
+            Object.entries(posMap || {}).forEach(([nome, pos]) => {
+                const key = String(nome || '').trim().toLowerCase();
+                if (!key || nomesIncluidos.has(key)) return;
+                const largou = Number(pos.grid) > 0 || Number(pos.final) > 0;
+                if (!largou) return;
+                listaBase.push({
+                    nome,
+                    posicao: Number(pos.final) || 99,
+                    equipe: pos.equipe || '?',
+                    voltas: [],
+                });
+                nomesIncluidos.add(key);
+            });
+
+            return listaBase.map((p, idx) => {
                 const stints = stintsPorPiloto[p.nome] || [];
                 const voltas = (p.voltas || []).map(v => {
                     let tyre = v.pneu || v.tyre || v.compound || '';
@@ -394,55 +704,85 @@
                     return true;
                 });
 
-                let mediaLimpa = 0;
-                if (voltasParaMedia.length > 0) {
-                    mediaLimpa = voltasParaMedia.reduce((a, b) => a + b.t, 0) / voltasParaMedia.length;
-                }
+                const voltasBaseMedia = voltasParaMedia.length ? voltasParaMedia : validLaps;
+                const mediaLimpa = voltasBaseMedia.length
+                    ? voltasBaseMedia.reduce((a, b) => a + b.t, 0) / voltasBaseMedia.length
+                    : 0;
 
-                const limpo = voltasParaMedia.map(v => v.t);
-                let consistencia = 0;
+                const limpo = voltasBaseMedia.map(v => v.t);
+                let cvPct = null;
+                let consistenciaAbs = 40;
                 if (limpo.length > 1 && mediaLimpa > 0) {
                     const n = limpo.length;
                     const variance = limpo.reduce((sum, t) => sum + (t - mediaLimpa) ** 2, 0) / (n - 1);
                     const dp = Math.sqrt(variance);
-                    consistencia = Math.max(0, Math.min(100, 100 - (dp / mediaLimpa * 100)));
-                    consistencia = Math.round(consistencia * 10) / 10;
+                    cvPct = Math.round((dp / mediaLimpa) * 100 * 10000) / 10000;
+                    consistenciaAbs = Math.max(40, Math.min(100, 100 - Math.max(0, cvPct - 0.15) * 20));
+                    consistenciaAbs = Math.round(consistenciaAbs * 10) / 10;
                 }
 
+                const pos = posicoesPorNome.get(String(p.nome || '').trim().toLowerCase()) || {};
+                const largou = voltas.length > 0 || Number(pos.grid) > 0 || Number(pos.final) > 0;
                 return {
                     id: idx, nome: p.nome || `Piloto ${idx + 1}`, numero: p.numero, posicao: p.posicao || idx + 1,
-                    melhor_volta: Math.round(melhor * 1000) / 1000, media_volta: Math.round(mediaLimpa * 1000) / 1000, consistencia,
+                    equipe: isEquipeConhecida(p.equipe) ? p.equipe : (pos.equipe || '?'),
+                    teamColor: p.team_color || pos.teamColor || null,
+                    melhor_volta: Math.round(melhor * 1000) / 1000,
+                    media_volta: Math.round(mediaLimpa * 1000) / 1000,
+                    cvPct,
+                    consistencia: consistenciaAbs,
                     avg_s1: calcSetorLimpoJS(voltas, 's1', voltasAfetadas), avg_s2: calcSetorLimpoJS(voltas, 's2', voltasAfetadas), avg_s3: calcSetorLimpoJS(voltas, 's3', voltasAfetadas),
-                    total_voltas: voltas.length, voltas
+                    total_voltas: voltas.length,
+                    voltasValidas: validLaps,
+                    largou,
+                    voltas
                 };
-            }).filter(p => p.total_voltas > 0);
+            }).filter(p => p.largou);
         }
 
         function calcularPerformanceViewJS(pilotos, tipoSessao, danoData, danoHist, posData, liderancaData, voltasAfetadas, deltaLider, periodosChuva, penalidadesData) {
             const tipoLower = String(tipoSessao || '').trim().toLowerCase();
             const isRace = tipoLower.includes('race') || tipoLower.includes('corrida') || tipoLower.includes('sprint');
+            const MIN_VOLTAS_RITMO = 3;
 
             const pilotsDataBruto = pilotos.map(p => {
                 const pos = posData[p.nome] || {};
                 return {
-                    nome: p.nome, posicao: p.posicao || 99, grid: pos.grid || null, posFinal: pos.final || p.posicao || null,
-                    melhorVolta: p.melhor_volta || null, consistencia: p.consistencia || 0, voltas: p.voltas || [],
-                    tot: p.media_volta || null, nVoltas: (p.voltas||[]).filter(v=>v.t&&v.t>30).length,
+                    nome: p.nome,
+                    equipe: isEquipeConhecida(p.equipe) ? p.equipe : (pos.equipe || '?'),
+                    teamColor: p.teamColor || pos.teamColor || null,
+                    posicao: p.posicao || 99, grid: pos.grid || null, posFinal: pos.final || p.posicao || null,
+                    melhorVolta: p.melhor_volta || null, voltas: p.voltas || [],
+                    cvPct: p.cvPct,
+                    consistencia: p.consistencia,
+                    tot: p.media_volta || null,
+                    nVoltas: (p.voltasValidas || []).length,
                 };
-            }).filter(p => p.tot !== null);
+            });
 
             const maxVoltasCorrida = Math.max(...pilotsDataBruto.map(p => p.nVoltas), 0);
-            const pilotsData = pilotsDataBruto.filter(p => p.nVoltas >= maxVoltasCorrida * 0.90);
+            const pilotsData = pilotsDataBruto.map(p => ({
+                ...p,
+                completou: maxVoltasCorrida > 0
+                    ? p.nVoltas >= maxVoltasCorrida * 0.90
+                    : p.nVoltas > 0,
+                temRitmo: Number.isFinite(p.tot) && p.tot > 0 && p.nVoltas >= MIN_VOLTAS_RITMO,
+            }));
 
             if (!pilotsData.length) return [];
 
+            const poolCompletos = pilotsData.filter(p => p.completou && p.temRitmo);
+            const baseReferencia = poolCompletos.length
+                ? poolCompletos
+                : pilotsData.filter(p => p.temRitmo);
+
             const bestMelhorVolta = (() => {
-                const vals = pilotsData.map(p => p.melhorVolta).filter(v => v && v > 0);
+                const vals = baseReferencia.map(p => p.melhorVolta).filter(v => v && v > 0);
                 return vals.length ? Math.min(...vals) : null;
             })();
 
             const bestSano = (campo) => {
-                const vals = pilotsData.filter(p => p[campo]).map(p => p[campo]).sort((a,b) => a-b);
+                const vals = baseReferencia.filter(p => p[campo]).map(p => p[campo]).sort((a,b) => a-b);
                 if (!vals.length) return null;
                 const mediana = vals[Math.floor(vals.length / 2)];
                 const sane = vals.filter(v => v >= mediana * 0.85);
@@ -482,11 +822,11 @@
             const validLap = (v) => Number.isFinite(v?.t) && v.t > 10;
             
             const bestSectorSession = (f) => {
-                const vals = pilotsData.flatMap(p => (p.voltas||[]).filter(validLap).map(v=>v[f]).filter(v=>Number.isFinite(v)&&v>1&&v<300));
+                const vals = baseReferencia.flatMap(p => (p.voltas||[]).filter(validLap).map(v=>v[f]).filter(v=>Number.isFinite(v)&&v>1&&v<300));
                 return vals.length ? Math.min(...vals) : null;
             };
             const bestLapSession = (() => {
-                const vals = pilotsData.flatMap(p => (p.voltas||[]).filter(validLap).map(v=>v.t));
+                const vals = baseReferencia.flatMap(p => (p.voltas||[]).filter(validLap).map(v=>v.t));
                 return vals.length ? Math.min(...vals) : null;
             })();
             const bestSectorsSession = { s1: bestSectorSession('s1'), s2: bestSectorSession('s2'), s3: bestSectorSession('s3') };
@@ -593,7 +933,6 @@
                     return (c.includes('WET') || c.includes('INTER') || c.includes('CHUVA') || c.includes('MOLH') || c === 'W' || c === 'I') && v.t > 30;
                 }).forEach(v => { if (!lapsSet.has(v.n)) { lapsSet.add(v.n); lapsLeve += 1; } });
                 
-                const totalLaps = lapsSet.size;
                 let pontosDuracao = (Math.floor(lapsPesada / 10) * 1.5) + (Math.floor(lapsLeve / 10) * 1.0);
                 pontosDuracao = Math.min(6.0, pontosDuracao);
                 const duracao = pontosDuracao * (p.posFinal <= 3 ? 1.0 : p.posFinal <= 10 ? 0.7 : 0.4);
@@ -638,30 +977,24 @@
                 let total = baseScore + bDano + bPos + bGrid + bFeitos + bRitmo + bMelhores + bGanho2 + bPodio + bLider + bFora10 + bFora20 + bResil + bMargem + bChuva - penPts;
                 total = Math.max(0, Math.min(24.0, total));
 
-                // Calcula o RAC bruto para mandar para o rank da temporada
-                let racBruto = 0;
-                const posicoes = posData[p.nome]?.posicoes || {};
-                const valoresPos = Object.values(posicoes).map(v => parseInt(v)).filter(v => v && v > 0);
-                if (valoresPos.length > 0 && p.grid && p.posFinal) {
-                    const pior = Math.max(...valoresPos);
-                    const ganho = p.grid - p.posFinal;
-                    const queda = pior - p.grid;
-                    const rec = pior - p.posFinal;
-                    racBruto = ganho * 1.0;
-                    if (queda > 0 && rec > 0 && p.posFinal < p.grid) racBruto += Math.min(rec, queda) * 0.5;
-                    if (p.grid <= 3 && p.posFinal <= 3 && queda <= 0) racBruto += 1.0;
-                    const posV1 = posicoes["1"] ? parseInt(posicoes["1"]) : null;
-                    if (posV1 && posV1 > 0) racBruto += Math.max(0, p.grid - posV1) * 1.0;
-                }
-
                 return {
                     nome: p.nome,
-                    equipe: "F1",
+                    equipe: p.equipe,
+                    teamColor: p.teamColor,
+                    completou: p.completou,
+                    fracaoCorrida: maxVoltasCorrida > 0
+                        ? Math.min(1, p.nVoltas / maxVoltasCorrida)
+                        : 0,
+                    temRitmo: p.temRitmo,
+                    nVoltas: p.nVoltas,
+                    grid: p.grid,
+                    posFinal: p.posFinal,
+                    penalidadePts: penPts,
                     scoreFinal: total,
-                    tot: p.tot,
-                    melhorVolta: p.melhorVolta,
-                    consistencia: p.consistencia,
-                    racScore: racBruto,
+                    tot: p.temRitmo ? p.tot : null,
+                    melhorVolta: p.melhorVolta && p.melhorVolta > 0 ? p.melhorVolta : null,
+                    cvPct: p.temRitmo ? p.cvPct : null,
+                    consistencia: p.temRitmo ? p.consistencia : null,
                     overtakesFeitas: 0,
                     overtakesLevadas: 0
                 };
@@ -679,9 +1012,12 @@
                 { key: 'con', label: '🎯 MELHOR CON', color: 'border-green-500', text: 'text-green-400' },
                 { key: 'pot', label: '💨 MELHOR POT', color: 'border-yellow-500', text: 'text-yellow-400' }
             ];
+            const metaHall = Math.max(1, Math.ceil(totalEtapasDisputadas * 0.55));
+            const elegiveisHall = pilotosCalculados.filter(p => p.etapasParticipadas >= metaHall);
+            const poolHall = elegiveisHall.length >= 3 ? elegiveisHall : pilotosCalculados;
 
             categorias.forEach(cat => {
-                const top3 = [...pilotosCalculados].sort((a, b) => b[cat.key] - a[cat.key]).slice(0, 3);
+                const top3 = [...poolHall].sort((a, b) => b[cat.key] - a[cat.key]).slice(0, 3);
                 
                 let htmlTop3 = '';
                 top3.forEach((p, idx) => {
@@ -691,9 +1027,9 @@
                     
                     htmlTop3 += `
                         <div class="flex justify-between items-center py-2 border-b border-gray-700/50 last:border-0">
-                            <div class="flex items-center gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
                                 <span>${medal}</span>
-                                <span class="font-bold text-sm text-gray-200" title="${p.nome}">${sobrenome.toUpperCase()}</span>
+                                <span class="font-bold text-sm text-gray-200 truncate" title="${escapeHTML(p.nome)}">${escapeHTML(sobrenome.toUpperCase())}</span>
                             </div>
                             <span class="font-black ${cat.text}">${p[cat.key]}</span>
                         </div>
@@ -713,91 +1049,346 @@
         function renderizarCards() {
             const container = document.getElementById('cards-container');
             container.innerHTML = '';
+            const termo = document.getElementById('driver-search').value.trim().toLocaleLowerCase();
+            const ocultarReservas = document.getElementById('hide-reserves').checked;
+            const filtrados = pilotosCalculados.filter(p => {
+                const nomeEquipe = `${p.nome} ${p.equipe || ''}`.toLocaleLowerCase();
+                const atendeBusca = !termo || nomeEquipe.includes(termo);
+                const reserva = totalCorridasTemporada > 0 && p.corridas / totalCorridasTemporada < 0.5;
+                return atendeBusca && !(ocultarReservas && reserva);
+            }).sort((a, b) => (b[sortKey] - a[sortKey]) || a.nome.localeCompare(b.nome));
 
-            pilotosCalculados.forEach((p, index) => {
-                const teamColor = getTeamColor(p.equipe);
+            document.querySelectorAll('.sort-button').forEach(button => {
+                button.classList.toggle('is-active', button.dataset.sort === sortKey);
+            });
+            document.getElementById('cards-count').textContent =
+                `Mostrando ${filtrados.length} de ${pilotosCalculados.length}`;
+
+            filtrados.forEach((p, index) => {
+                const teamColor = getTeamColor(p.equipe, p.teamColor);
                 const ovrColor = getOVRColor(p.ovr);
-                
                 const partesNome = p.nome.trim().split(/\s+/);
                 const sobrenome = partesNome.length > 1 ? partesNome[partesNome.length - 1] : partesNome[0];
-
+                const normalizarParteNome = parte => parte.normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '')
+                    .replace(/[^a-z0-9]/gi, '')
+                    .toLocaleLowerCase();
+                const aliasDuplicado = partesNome.length === 2 &&
+                    normalizarParteNome(partesNome[0]) === normalizarParteNome(partesNome[1]);
+                const tier = p.ovr >= 90 ? 'tier-gold'
+                    : p.ovr >= 80 ? 'tier-emerald'
+                    : p.ovr >= 70 ? 'tier-sapphire' : 'tier-graphite';
                 const faltouCorridas = p.corridas < totalCorridasTemporada;
                 const badgePresenca = faltouCorridas 
                     ? `<span class="text-[10px] text-red-500 font-bold ml-1">(${p.corridas}/${totalCorridasTemporada})</span>` 
                     : '';
-
+                const badgeDNF = p.dnfs > 0
+                    ? `<span class="text-[10px] text-orange-300 font-bold ml-1" title="Proxy: sessões com menos de 90% das voltas válidas do piloto que mais completou.">· ${p.dnfs} DNF*</span>`
+                    : '';
+                const nomeEquipe = isEquipeConhecida(p.equipe) ? p.equipe : 'Equipe não informada';
+                const mostrarNomeCompleto = partesNome.length > 1 && !aliasDuplicado;
                 const card = document.createElement('div');
-                card.className = 'rating-card';
+                card.className = `rating-card ${tier}${driversForComparison.includes(p.nome) ? ' is-selected' : ''}`;
                 card.style.borderTop = `5px solid ${teamColor}`;
-                
+                card.style.setProperty('--team-color', teamColor);
+                card.dataset.driverName = p.nome;
+                card.tabIndex = 0;
+                card.setAttribute('role', 'button');
+                card.setAttribute('aria-pressed', driversForComparison.includes(p.nome) ? 'true' : 'false');
+                card.setAttribute('aria-label', `${p.nome}, OVR ${p.ovr}. Clique para comparar.`);
+                card.addEventListener('click', () => selecionarPilotoComparacao(p.nome));
+                card.addEventListener('keydown', event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        selecionarPilotoComparacao(p.nome);
+                    }
+                });
+
                 card.innerHTML = `
                     <div class="card-bg-effect"></div>
-                    
-                    <div class="flex items-start justify-between pr-4" title="Overall: Média das 4 notas. Punições e voltas perdidas reduzem esta nota.">
+                    <div class="flex items-start justify-between pr-3" title="OVR: média de PAC, RAC, CON e POT.">
                         <div class="ovr-badge" style="color: ${ovrColor}">${p.ovr}</div>
-                        <div class="mt-4 text-xs font-bold text-gray-500 flex items-center">
-                            #${index + 1} ${badgePresenca}
+                        <div class="flex flex-col items-end">
+                            <span class="mt-3 text-xs font-bold text-gray-500">#${index + 1} ${badgePresenca}${badgeDNF}</span>
+                            ${gerarMiniRadarSVG(p, teamColor)}
                         </div>
                     </div>
-
-                    <div class="driver-team" style="color: ${teamColor}">${p.equipe}</div>
-                    <div class="driver-name" title="${p.nome}">${sobrenome.toUpperCase()}</div>
-                    <div class="driver-team text-[10px]">${p.nome}</div>
-                    
+                    <div class="driver-team truncate pr-3" style="color: ${teamColor}" title="${escapeHTML(nomeEquipe)}">${escapeHTML(nomeEquipe)}</div>
+                    <div class="driver-name" title="${escapeHTML(p.nome)}">${escapeHTML(sobrenome.toUpperCase())}</div>
+                    ${mostrarNomeCompleto ? `<div class="driver-team text-[10px] truncate pr-3" title="${escapeHTML(p.nome)}">${escapeHTML(p.nome)}</div>` : ''}
                     <div class="stats-grid">
-                        <div class="stat-box" style="border-color: #fbbf24" title="POT (Potencial): Velocidade de pico. Baseado na média das melhores voltas de cada corrida — quem extrai o máximo do carro numa volta só.">
-                            <span class="text-gray-400 text-[10px]">POT</span> 
-                            <span>${p.pot}</span>
-                        </div>
-                        
-                        <div class="stat-box" style="border-color: #f87171" title="RAC (Racecraft): Saldo de posições, recuperação de quedas (ex: P5 -> P13 -> P6), domínio no topo e ultrapassagens na pista.">
-                            <span class="text-gray-400 text-[10px]">RAC</span> 
-                            <span>${p.rac}</span>
-                        </div>
-                        
-                        <div class="stat-box" style="border-color: #34d399" title="CON (Constância): Mede a variação dos tempos de volta. Quem mantém tempos idênticos tira 100.">
-                            <span class="text-gray-400 text-[10px]">CON</span> 
-                            <span>${p.con}</span>
-                        </div>
-                        
-                        <div class="stat-box" style="border-color: #c084fc" title="PAC (Pace): Ritmo de corrida baseado no Ranking. P1 = 100, P10 = 70, P20 = 40. Removidas voltas de SC/VSC.">
-                            <span class="text-gray-400 text-[10px]">PAC</span> 
-                            <span>${p.pac}</span>
-                        </div>
+                        ${gerarBarraAtributo('POT', p.pot, '#fbbf24', 'Potencial: gap percentual e ranking da melhor volta em cada corrida.')}
+                        ${gerarBarraAtributo('RAC', p.rac, '#f87171', 'Racecraft: posições, resultado, punições e conclusão, combinado ao ranking da corrida.')}
+                        ${gerarBarraAtributo('CON', p.con, '#34d399', 'Constância: 60% variação absoluta dos tempos e 40% ranking da corrida.')}
+                        ${gerarBarraAtributo('PAC', p.pac, '#c084fc', 'Pace: 60% gap percentual do ritmo médio limpo + 40% ranking entre finalistas. DNF recebe nota proporcional à fração completada, limitada a 65; confiança baseada em etapas completas.')}
                     </div>
                 `;
                 container.appendChild(card);
             });
         }
 
-        function getTeamColor(equipe) {
+        function gerarMiniRadarSVG(piloto, cor) {
+            const centro = 36;
+            const raioMax = 24;
+            const valor = n => Math.max(0, Math.min(100, Number(n) || 0)) / 100 * raioMax;
+            const pontos = [
+                [centro, centro - valor(piloto.pac)],
+                [centro + valor(piloto.rac), centro],
+                [centro, centro + valor(piloto.con)],
+                [centro - valor(piloto.pot), centro],
+            ].map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
+            return `<svg viewBox="0 0 72 72" width="68" height="68" class="mt-1" aria-hidden="true">
+                <polygon points="36,9 63,36 36,63 9,36" fill="none" stroke="#444" stroke-width="1"/>
+                <polygon points="36,21 51,36 36,51 21,36" fill="none" stroke="#2b2b2b" stroke-width="1"/>
+                <line x1="36" y1="9" x2="36" y2="63" stroke="#333"/>
+                <line x1="9" y1="36" x2="63" y2="36" stroke="#333"/>
+                <polygon points="${pontos}" fill="${cor}44" stroke="${cor}" stroke-width="1.8"/>
+                <text x="36" y="7" text-anchor="middle" fill="#c084fc" font-size="5">PAC</text>
+                <text x="68" y="38" text-anchor="middle" fill="#f87171" font-size="5">RAC</text>
+                <text x="36" y="71" text-anchor="middle" fill="#34d399" font-size="5">CON</text>
+                <text x="4" y="38" text-anchor="middle" fill="#fbbf24" font-size="5">POT</text>
+            </svg>`;
+        }
+
+        function gerarBarraAtributo(label, valor, cor, tooltip) {
+            const nota = Math.max(0, Math.min(100, Number(valor) || 0));
+            return `<div class="stat-meter" title="${escapeHTML(tooltip)}">
+                <div class="flex justify-between items-center text-[10px] font-black mb-1">
+                    <span class="text-gray-400">${label}</span><span class="text-white">${nota}</span>
+                </div>
+                <div class="stat-meter-track"><div class="stat-meter-fill" style="width:${nota}%;background:${cor}"></div></div>
+            </div>`;
+        }
+
+        function ordenarPor(chave) {
+            sortKey = chave;
+            renderizarCards();
+        }
+
+        function atualizarFiltrosCards() {
+            renderizarCards();
+        }
+
+        function corComAlpha(hex, alpha) {
+            const rgb = /^#([0-9a-f]{6})$/i.exec(hex);
+            if (!rgb) return `rgba(225,6,0,${alpha})`;
+            const valor = parseInt(rgb[1], 16);
+            return `rgba(${valor >> 16},${(valor >> 8) & 255},${valor & 255},${alpha})`;
+        }
+
+        function renderizarGraficos() {
+            const indisponivel = document.getElementById('chart-unavailable');
+            if (paceConsistencyChart) paceConsistencyChart.destroy();
+            if (driverComparisonChart) driverComparisonChart.destroy();
+            paceConsistencyChart = null;
+            driverComparisonChart = null;
+
+            if (typeof Chart === 'undefined') {
+                indisponivel.classList.remove('hidden');
+                console.error('Chart.js não carregou; os gráficos de ratings não podem ser renderizados.');
+                atualizarComparador();
+                return;
+            }
+            indisponivel.classList.add('hidden');
+
+            const quadrantesPlugin = {
+                id: 'ratingQuadrants',
+                beforeDatasetsDraw(chart) {
+                    const area = chart.chartArea;
+                    if (!area) return;
+                    const { ctx, scales } = chart;
+                    const meioX = scales.x.getPixelForValue(70);
+                    const meioY = scales.y.getPixelForValue(70);
+                    const quadrantes = [
+                        { x: area.left, y: area.top, w: meioX - area.left, h: meioY - area.top, texto: 'Constante' },
+                        { x: meioX, y: area.top, w: area.right - meioX, h: meioY - area.top, texto: 'Rápido + constante' },
+                        { x: area.left, y: meioY, w: meioX - area.left, h: area.bottom - meioY, texto: 'Em evolução' },
+                        { x: meioX, y: meioY, w: area.right - meioX, h: area.bottom - meioY, texto: 'Rápido / irregular' },
+                    ];
+                    ctx.save();
+                    quadrantes.forEach((q, index) => {
+                        ctx.fillStyle = index % 2 ? 'rgba(225,6,0,.055)' : 'rgba(255,255,255,.025)';
+                        ctx.fillRect(q.x, q.y, q.w, q.h);
+                        ctx.fillStyle = 'rgba(210,210,210,.48)';
+                        ctx.font = '10px Titillium Web, sans-serif';
+                        ctx.fillText(q.texto, q.x + 7, q.y + 14);
+                    });
+                    ctx.restore();
+                }
+            };
+
+            paceConsistencyChart = new Chart(document.getElementById('pace-consistency-chart'), {
+                type: 'scatter',
+                data: {
+                    datasets: [{
+                        label: 'Pilotos',
+                        data: pilotosCalculados.map(p => ({
+                            x: p.pac, y: p.con, nome: p.nome, ovr: p.ovr, corridas: p.corridas,
+                        })),
+                        pointBackgroundColor: pilotosCalculados.map(p => getTeamColor(p.equipe, p.teamColor)),
+                        pointBorderColor: '#f3f4f6',
+                        pointBorderWidth: 1,
+                        pointRadius: 6,
+                        pointHoverRadius: 9,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    onClick(event, elementos, chart) {
+                        if (!elementos.length) return;
+                        const point = chart.data.datasets[elementos[0].datasetIndex].data[elementos[0].index];
+                        destacarCardPiloto(point.nome);
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                title: itens => itens[0]?.raw?.nome || '',
+                                label: item => [
+                                    `OVR: ${item.raw.ovr}`,
+                                    `PAC: ${item.raw.x} · CON: ${item.raw.y}`,
+                                    `Corridas: ${item.raw.corridas}`,
+                                ],
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { min: 40, max: 100, title: { display: true, text: 'PAC', color: '#c084fc' }, ticks: { color: '#aaa', stepSize: 10 }, grid: { color: '#303030' } },
+                        y: { min: 40, max: 100, title: { display: true, text: 'CON', color: '#34d399' }, ticks: { color: '#aaa', stepSize: 10 }, grid: { color: '#303030' } },
+                    }
+                },
+                plugins: [quadrantesPlugin],
+            });
+
+            driverComparisonChart = new Chart(document.getElementById('driver-comparison-chart'), {
+                type: 'radar',
+                data: { labels: ['PAC', 'RAC', 'CON', 'POT'], datasets: [] },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        r: {
+                            min: 40, max: 100,
+                            ticks: { stepSize: 20, color: '#aaa', backdropColor: 'transparent' },
+                            pointLabels: { color: '#ddd', font: { weight: 'bold' } },
+                            grid: { color: '#444' },
+                            angleLines: { color: '#444' },
+                        }
+                    },
+                    plugins: { legend: { labels: { color: '#ddd' } } }
+                }
+            });
+            atualizarComparador();
+        }
+
+        function selecionarPilotoComparacao(nome) {
+            const index = driversForComparison.indexOf(nome);
+            if (index >= 0) {
+                driversForComparison.splice(index, 1);
+            } else {
+                if (driversForComparison.length === 2) driversForComparison.shift();
+                driversForComparison.push(nome);
+            }
+            renderizarCards();
+            atualizarComparador();
+        }
+
+        function atualizarComparador() {
+            const hint = document.getElementById('comparison-hint');
+            const deltas = document.getElementById('comparison-deltas');
+            if (!driverComparisonChart) {
+                hint.textContent = driversForComparison.length
+                    ? `Selecionado: ${driversForComparison.join(' · ')}`
+                    : 'Clique em dois cards para comparar os atributos.';
+                deltas.innerHTML = '';
+                return;
+            }
+
+            const pilotos = driversForComparison
+                .map(nome => pilotosCalculados.find(p => p.nome === nome))
+                .filter(Boolean);
+            if (pilotos.length < 2) {
+                hint.textContent = pilotos.length
+                    ? `Selecionado: ${pilotos[0].nome}. Escolha mais um piloto.`
+                    : 'Clique em dois cards para comparar os atributos.';
+                driverComparisonChart.data.datasets = [];
+                driverComparisonChart.update();
+                deltas.innerHTML = '';
+                return;
+            }
+
+            const [a, b] = pilotos;
+            hint.textContent = `${a.nome} × ${b.nome}`;
+            driverComparisonChart.data.datasets = [a, b].map(p => {
+                const color = getTeamColor(p.equipe, p.teamColor);
+                return {
+                    label: p.nome,
+                    data: [p.pac, p.rac, p.con, p.pot],
+                    borderColor: color,
+                    backgroundColor: corComAlpha(color, 0.18),
+                    pointBackgroundColor: color,
+                    borderWidth: 2,
+                };
+            });
+            driverComparisonChart.update();
+            deltas.innerHTML = ['pac', 'rac', 'con', 'pot'].map(key => {
+                const delta = b[key] - a[key];
+                const sinal = delta > 0 ? '+' : '';
+                const classe = delta > 0 ? 'text-emerald-300' : delta < 0 ? 'text-red-300' : 'text-gray-300';
+                return `<span class="comparison-delta rounded px-2 py-1 text-xs font-bold ${classe}">${key.toUpperCase()} ${sinal}${delta} · ${escapeHTML(b.nome)} vs ${escapeHTML(a.nome)}</span>`;
+            }).join('');
+        }
+
+        function destacarCardPiloto(nome) {
+            let card = [...document.getElementById('cards-container').children]
+                .find(item => item.dataset.driverName === nome);
+            if (!card) {
+                document.getElementById('driver-search').value = '';
+                document.getElementById('hide-reserves').checked = false;
+                renderizarCards();
+                card = [...document.getElementById('cards-container').children]
+                    .find(item => item.dataset.driverName === nome);
+            }
+            if (!card) return;
+            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            card.classList.remove('chart-highlight');
+            requestAnimationFrame(() => card.classList.add('chart-highlight'));
+            window.setTimeout(() => card.classList.remove('chart-highlight'), 1300);
+        }
+
+        function getTeamColor(equipe, backendColor) {
+            if (
+                /^#[0-9a-f]{6}$/i.test(String(backendColor || '')) &&
+                String(backendColor).toLowerCase() !== '#888888'
+            ) return backendColor;
             const eq = (equipe || '').toLowerCase();
             for (const [key, color] of Object.entries(TEAM_COLORS)) {
                 if (eq.includes(key.toLowerCase())) return color;
             }
-            return '#e10600'; 
+            return '#888888';
         }
 
-    function getOVRColor(ovr) {
-    if (ovr == 100) return '#d6ffe7'; //platina
-    if (ovr >= 95) return '#f8d66d'; // Ouro - elite
-    if (ovr >= 90) return '#b8e35f'; // Verde-lima - excepcional
-    if (ovr >= 85) return '#65d68a'; // Verde - excelente
-    if (ovr >= 80) return '#48c4c9'; // Turquesa - muito bom
-    if (ovr >= 75) return '#5b9df9'; // Azul - bom
-    if (ovr >= 70) return '#7b83f6'; // Índigo - acima da média
-    if (ovr >= 65) return '#b477e8'; // Lilás - regular
-    if (ovr >= 60) return '#d66bb3'; // Rosa - abaixo da média
-    if (ovr >= 55) return '#e47791'; // Coral - fraco
-    if (ovr >= 50) return '#e58a68'; // Laranja suave
-    if (ovr >= 40) return '#bd6b62'; // Terracota
-    if (ovr >= 30) return '#8f5b78'; // Roxo fechado
-    if (ovr >= 20) return '#5d547c'; // Roxo azulado
-    if (ovr >= 10) return '#414967'; // Azul acinzentado
-    if (ovr >= 0) return '#2b3045';  // Muito baixo
+        function getOVRColor(ovr) {
+            if (ovr == 100) return '#d6ffe7'; // platina
+            if (ovr >= 95) return '#f8d66d';  // Ouro - elite
+            if (ovr >= 90) return '#b8e35f';  // Verde-lima - excepcional
+            if (ovr >= 85) return '#65d68a';  // Verde - excelente
+            if (ovr >= 80) return '#48c4c9';  // Turquesa - muito bom
+            if (ovr >= 75) return '#5b9df9';  // Azul - bom
+            if (ovr >= 70) return '#7b83f6';  // Índigo - acima da média
+            if (ovr >= 65) return '#b477e8';  // Lilás - regular
+            if (ovr >= 60) return '#d66bb3';  // Rosa - abaixo da média
+            if (ovr >= 55) return '#e47791';  // Coral - fraco
+            if (ovr >= 50) return '#e58a68';  // Laranja suave
+            if (ovr >= 40) return '#bd6b62';  // Terracota
+            if (ovr >= 30) return '#8f5b78';  // Roxo fechado
+            if (ovr >= 20) return '#5d547c';  // Roxo azulado
+            if (ovr >= 10) return '#414967';  // Azul acinzentado
+            if (ovr >= 0) return '#2b3045';   // Muito baixo
 
-    return '#ef4444'; // Valor inválido
-}
+            return '#ef4444'; // Valor inválido
+        }
 
         carregarTemporadas();
     </script>

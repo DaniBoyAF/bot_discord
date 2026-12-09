@@ -127,15 +127,21 @@ const col = (idx, teamId) => {
 };
 const MARGIN  = { top: 24, right: 100, bottom: 58, left: 64 };
 const ROW_H   = 38;
+const validPos = (value, maxValid) =>
+  Number.isFinite(value) && value >= 1 && value <= maxValid;
 const abbr3   = n => (n || '?').split(' ').pop().substring(0, 3).toUpperCase();
 
 // ── TOOLTIP ──────────────────────────────────────────────────────────────────
 const Tooltip = ({ lap, rows, x, y, visible }) => {
   if (!visible || !rows.length) return null;
   const leaderPos = rows[0].pos;
+  const tooltipWidth = 230;
+  const tooltipHeight = 38 + rows.length * 24;
+  const left = Math.max(8, Math.min(x + 16, window.innerWidth - tooltipWidth - 8));
+  const top = Math.max(8, Math.min(y - 20, window.innerHeight - tooltipHeight - 8));
   return (
     <div style={{
-      position:'fixed', left:x+16, top:y-20,
+      position:'fixed', left, top,
       background:'rgba(7,8,15,0.97)', border:'1px solid #1c1f35',
       borderRadius:8, padding:'10px 14px', pointerEvents:'none', zIndex:9999,
       minWidth:210, boxShadow:'0 12px 40px rgba(0,0,0,.7)',
@@ -168,8 +174,15 @@ const StatsPanel = ({ pilotos, ultrapassagens, hidden, onToggle }) => {
   const stats = useMemo(() =>
     pilotos.map((p, i) => {
       const voltas   = Object.keys(p.posicoes).map(Number).sort((a,b)=>a-b);
-      const posStart = voltas.length ? p.posicoes[voltas[0]]               : null; 
-      const posEnd   = p.pos_final || (voltas.length ? p.posicoes[voltas[voltas.length-1]] : null);
+      const maxValid = Math.max(pilotos.length, 22);
+      const voltasValidas = voltas.filter(v => validPos(p.posicoes[v], maxValid));
+      const gridPos = validPos(p.grid_position, maxValid)
+        ? p.grid_position
+        : validPos(p.posicoes?.[0], maxValid) ? p.posicoes[0] : null;
+      const posStart = gridPos ?? (voltasValidas.length ? p.posicoes[voltasValidas[0]] : null);
+      const posEnd   = validPos(p.pos_final, maxValid)
+        ? p.pos_final
+        : (voltasValidas.length ? p.posicoes[voltasValidas[voltasValidas.length - 1]] : null);
       const ganhou   = posStart && posEnd ? posStart - posEnd : 0;
       return {
         ...p, i, posStart, posEnd, ganhou,
@@ -222,11 +235,22 @@ const RaceChart = ({ data, hidden, onMouseMove, onMouseLeave, containerW, hoverD
   const canvasRef = useRef(null);
   const { pilotos=[], max_volta:maxVolta=1, ultrapassagens=[] } = data;
   const nDrivers = pilotos.length;
-  const H = MARGIN.top + nDrivers * ROW_H + MARGIN.bottom;
-  const W = Math.max(containerW || 1200, 1200);
+  const maxValid = Math.max(nDrivers, 22);
+  const positionValues = pilotos.flatMap(p => [
+    p.pos_final,
+    ...Object.values(p.posicoes || {}),
+  ]).filter(pos => validPos(pos, maxValid));
+  const maxPos = Math.max(nDrivers, ...positionValues);
+  const H = MARGIN.top + maxPos * ROW_H + MARGIN.bottom;
+  const W = Math.max(containerW || 1000, 900);
+  const hasGrid = pilotos.some(p => validPos(p.posicoes?.[0], maxValid));
+  const gridOffset = hasGrid ? 36 : 0;
+  const startX = MARGIN.left + gridOffset;
 
-  const xScale = useCallback(v => v === 0 ? MARGIN.left : MARGIN.left + ((v-1)/Math.max(maxVolta-1,1))*(W-MARGIN.left-MARGIN.right), [maxVolta,W]);
-  const yScale = useCallback(p => MARGIN.top  + ((p-1)/(nDrivers-1||1))*(H-MARGIN.top-MARGIN.bottom), [nDrivers,H]);
+  const xScale = useCallback(v => v === 0
+    ? MARGIN.left
+    : startX + ((v-1)/Math.max(maxVolta-1,1))*(W-startX-MARGIN.right), [maxVolta,W,startX]);
+  const yScale = useCallback(p => MARGIN.top + (p - 0.5) * ROW_H, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -242,7 +266,7 @@ const RaceChart = ({ data, hidden, onMouseMove, onMouseLeave, containerW, hoverD
     const plotH = H-MARGIN.top-MARGIN.bottom;
 
     // 🆕 Stripes com destaque pra P1/P2/P3
-    for (let p=1;p<=nDrivers;p++) {
+    for (let p=1;p<=maxPos;p++) {
       const y = yScale(p);
       if (p===1)      ctx.fillStyle = 'rgba(255,215,0,0.055)';
       else if (p===2) ctx.fillStyle = 'rgba(192,192,192,0.04)';
@@ -262,7 +286,7 @@ const RaceChart = ({ data, hidden, onMouseMove, onMouseLeave, containerW, hoverD
 
     // 🆕 Y labels com P1/P2/P3 destacados + medalhas
     ctx.textAlign='right'; ctx.textBaseline='middle';
-    for (let p=1;p<=nDrivers;p++) {
+    for (let p=1;p<=maxPos;p++) {
       const y = yScale(p);
       if (p===1) {
         ctx.fillStyle='#FFD700';
@@ -333,7 +357,10 @@ const RaceChart = ({ data, hidden, onMouseMove, onMouseLeave, containerW, hoverD
       for (const v of vs) {
         if (v === 0) continue;
         const pos=p.posicoes[v];
-        if (!pos||pos<1) continue;
+        if (!validPos(pos,maxValid)) {
+          started=false;
+          continue;
+        }
         const x=xScale(v), y=yScale(pos);
         if (!started){ctx.moveTo(x,y);started=true;} else ctx.lineTo(x,y);
       }
@@ -343,7 +370,7 @@ const RaceChart = ({ data, hidden, onMouseMove, onMouseLeave, containerW, hoverD
       ctx.globalAlpha = isDimmed ? 0.1 : 1;
       for (const v of vs) {
         if (v === 0) continue;
-        const pos=p.posicoes[v]; if (!pos||pos<1) continue;
+        const pos=p.posicoes[v]; if (!validPos(pos,maxValid)) continue;
         const x=xScale(v),y=yScale(pos);
         const rBase=(v%5===0||v===1||v===maxVolta)?5:3;
         const r = isHovered ? rBase+1.5 : rBase;
@@ -353,12 +380,12 @@ const RaceChart = ({ data, hidden, onMouseMove, onMouseLeave, containerW, hoverD
 
       // grid marker
       const gridPos = p.posicoes[0];
-      if (gridPos && gridPos >= 1) {
+      if (validPos(gridPos,maxValid)) {
         const gx = MARGIN.left;
         const gy = yScale(gridPos);
 
         const lap1pos = p.posicoes[1];
-        if (lap1pos && lap1pos >= 1) {
+        if (validPos(lap1pos,maxValid)) {
           const lx = xScale(1), ly = yScale(lap1pos);
           ctx.save();
           ctx.globalAlpha = isDimmed ? 0.08 : 0.6;
@@ -377,11 +404,12 @@ const RaceChart = ({ data, hidden, onMouseMove, onMouseLeave, containerW, hoverD
       }
 
       // end label
-      const lastRealV = vs.filter(v => v > 0).pop();
+      const lastRealV = vs.filter(v => v > 0 && validPos(p.posicoes[v],maxValid)).pop();
       const lastP = lastRealV ? p.posicoes[lastRealV] : null;
-      if (lastP && lastP >= 1) {
+      if (validPos(lastP,maxValid)) {
         const x = xScale(lastRealV) + 9;
-        const labelY = p.pos_final ? yScale(p.pos_final) : yScale(lastP);
+        const labelY = yScale(lastP);
+        const finalPos = validPos(p.pos_final,maxValid) ? p.pos_final : lastP;
         ctx.save();
         ctx.globalAlpha = isDimmed ? 0.15 : 1;
         ctx.fillStyle = c;
@@ -390,7 +418,7 @@ const RaceChart = ({ data, hidden, onMouseMove, onMouseLeave, containerW, hoverD
           : "700 11px 'Rajdhani',sans-serif";
         ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
         ctx.shadowColor = c; ctx.shadowBlur = isHovered ? 12 : 6;
-        ctx.fillText(`${abbr3(p.nome)} P${p.pos_final || lastP}`, x, labelY);
+        ctx.fillText(`${abbr3(p.nome)} P${finalPos}`, x, labelY);
         ctx.restore();
       }
     });
@@ -398,7 +426,7 @@ const RaceChart = ({ data, hidden, onMouseMove, onMouseLeave, containerW, hoverD
 
     // overtake arrows
     ultrapassagens.forEach(ev => {
-      if (!ev.volta||!ev.ultrapassou_nome||!ev.pos_ultrapassou) return;
+      if (!ev.volta||!ev.ultrapassou_nome||!validPos(ev.pos_ultrapassou,maxValid)) return;
       const idxA=pilotos.findIndex(p=>p.nome===ev.ultrapassou_nome);
       if (idxA<0||hidden.has(idxA)) return;
       const isDimmed = hoverDriver !== null && hoverDriver !== undefined && hoverDriver !== idxA;
@@ -414,13 +442,13 @@ const RaceChart = ({ data, hidden, onMouseMove, onMouseLeave, containerW, hoverD
       ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
     });
 
-  }, [data, hidden, xScale, yScale, W, H, nDrivers, maxVolta, pilotos, ultrapassagens, hoverDriver]);
+  }, [data, hidden, xScale, yScale, W, H, nDrivers, maxPos, maxVolta, pilotos, ultrapassagens, hoverDriver]);
 
   const handleMouseMove = useCallback(e => {
     const canvas=canvasRef.current; if (!canvas) return;
     const rect=canvas.getBoundingClientRect();
     const mx=e.clientX-rect.left;
-    const xNorm=(mx-MARGIN.left)/(W-MARGIN.left-MARGIN.right);
+    const xNorm=(mx-MARGIN.left-gridOffset)/(W-MARGIN.left-MARGIN.right-gridOffset);
     const lap=Math.round(1+xNorm*(maxVolta-1));
     if (lap<1||lap>maxVolta){onMouseLeave();return;}
 
@@ -433,12 +461,12 @@ const RaceChart = ({ data, hidden, onMouseMove, onMouseLeave, containerW, hoverD
 
     const rows=pilotos
       .map((p,i)=>({nome:p.nome,pos:p.posicoes[lap],color:col(i, p.team_id),i}))
-      .filter(r=>r.pos&&!hidden.has(r.i)).sort((a,b)=>a.pos-b.pos);
+      .filter(r=>validPos(r.pos,maxValid)&&!hidden.has(r.i)).sort((a,b)=>a.pos-b.pos);
     onMouseMove({lap,rows,clientX:e.clientX,clientY:e.clientY});
-  }, [W, maxVolta, pilotos, hidden, onMouseMove, onMouseLeave, xScale]);
+  }, [W, maxVolta, pilotos, hidden, onMouseMove, onMouseLeave, xScale, gridOffset, maxValid]);
 
   return (
-    <div style={{ overflow:'hidden', position:'relative' }}>
+    <div style={{ overflowX:'auto', position:'relative' }}>
       <canvas ref={canvasRef} style={{ display:'block', cursor:'crosshair' }}
         onMouseMove={handleMouseMove} onMouseLeave={onMouseLeave}/>
       <div id="race-crosshair"/>
@@ -459,6 +487,10 @@ const App = () => {
   const [chartW,   setChartW]   = useState(900);
   const [hoverDriver, setHoverDriver] = useState(null);   // 🆕
   const containerRef = useRef(null);
+
+  useEffect(() => {
+    window.SESSAO_ID = sessId;
+  }, [sessId]);
 
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
@@ -497,7 +529,7 @@ const App = () => {
     if (containerRef.current) ro.observe(containerRef.current);
     window.addEventListener('resize', measure);
     return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
-  }, []);
+  }, [data, tab]);
 
   const toggleDriver = useCallback(idx => {
     setHidden(prev=>{ const n=new Set(prev); n.has(idx)?n.delete(idx):n.add(idx); return n; });
@@ -563,7 +595,7 @@ const App = () => {
       {/* CHART TAB */}
       {!loading && !error && data && pilotos.length>0 && tab==='chart' && (
         <div className="fade-in">
-          <div ref={containerRef} style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:10, padding:'16px 0 0 0', overflow:'hidden', width:'100%' }}>
+          <div ref={containerRef} style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:10, padding:'16px 0 0 0', overflowX:'auto', width:'100%' }}>
             <RaceChart
               data={data} hidden={hidden} containerW={chartW}
               hoverDriver={hoverDriver}
@@ -650,7 +682,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 .fchip.VSC{background:#f97316;color:#000;}
 .fchip.AMARELA{background:#eab308;color:#000;}
 .fchip.VERMELHA{background:#e10600;color:#fff;}
-.fchip.Verde{background:#16a34a;color:#fff;}
+.fchip.VERDE{background:#16a34a;color:#fff;}
 .dv{color:#22c55e;font-weight:700;}
 .da{color:#f59e0b;font-weight:700;}
 .dr{color:#e10600;font-weight:700;}
@@ -696,8 +728,14 @@ ReactDOM.createRoot(document.getElementById('root')).render(<App />);
     if(!bs.length)return'<div class="fempty">Nenhuma bandeira registrada.</div>';
     const ico={'SC':'🟡 SC','VSC':'🟠 VSC','AMARELA':'🟡 Amarela','VERMELHA':'🔴 Vermelha'};
     const res=d.resumo||{};
-    const chips=Object.entries(res).map(([t,n])=>`<span class="fchip ${t}" style="margin-right:6px">${t}: ${n}×</span>`).join('');
-    const rows=bs.map(b=>`<tr><td><span class="fchip ${b.tipo}">${ico[b.tipo]||b.tipo}</span></td><td>V${b.volta_inicio}${b.volta_fim?` → V${b.volta_fim}`:''}</td><td style="color:#888;font-size:11px">${b.carro_nome||''}</td></tr>`).join('');
+    const chips=Object.entries(res).map(([t,n])=>{
+      const tipo=String(t||'').toUpperCase().trim();
+      return`<span class="fchip ${tipo}" style="margin-right:6px">${tipo}: ${n}×</span>`;
+    }).join('');
+    const rows=bs.map(b=>{
+      const tipo=String(b.tipo||'').toUpperCase().trim();
+      return`<tr><td><span class="fchip ${tipo}">${ico[tipo]||tipo}</span></td><td>V${b.volta_inicio}${b.volta_fim?` → V${b.volta_fim}`:''}</td><td style="color:#888;font-size:11px">${b.carro_nome||''}</td></tr>`;
+    }).join('');
     return`<div style="margin-bottom:12px">${chips}</div><table class="fipt"><thead><tr><th>Tipo</th><th>Voltas</th><th>Carro</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
   function _renderDmg(d){
@@ -913,7 +951,7 @@ async function instaCap(outW, outH, label) {
 
   try {
     msg.textContent = 'Renderizando...';
-    const captureScale = Math.max(4, window.devicePixelRatio * 3);
+    const captureScale = 2;
 
     const canvas = await html2canvas(document.body, {
       useCORS: true,
@@ -924,6 +962,7 @@ async function instaCap(outW, outH, label) {
       removeContainer: true,
       imageTimeout: 0,
       letterRendering: true,
+      ignoreElements: el => el.id === 'insta-overlay' || el.id === 'insta-btn' || el.id === 'f1ip-bar',
     });
 
     msg.textContent = 'Formatando para Instagram...';
@@ -950,10 +989,10 @@ async function instaCap(outW, outH, label) {
     ctx.drawImage(canvas, dx, dy, dw, dh);
 
     ctx.fillStyle = 'rgba(255,255,255,0.25)';
-    ctx.font = 'bold 18px sans-serif';
+    ctx.font = `bold ${18 * pixelRatio}px sans-serif`;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
-    ctx.fillText('F1 Telemetry', outW - 14, outH - 10);
+    ctx.fillText('F1 Telemetry', out.width - 14 * pixelRatio, out.height - 10 * pixelRatio);
 
     msg.textContent = 'Salvando...';
     const link = document.createElement('a');

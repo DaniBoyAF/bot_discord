@@ -46,6 +46,26 @@
   }
   .weather-item .lbl { color:#888; font-size:9px; text-transform:uppercase; }
   .weather-item .val { font-weight:700; color:#fff; font-variant-numeric: tabular-nums; }
+  .weather-trigger { border:0; background:transparent; color:#fff; font-size:13px; cursor:pointer; padding:2px 4px; border-radius:4px; }
+  .weather-trigger:hover, .weather-trigger:focus-visible { background:rgba(255,255,255,.14); outline:none; }
+  .weather-popover { position:fixed; top:56px; right:14px; z-index:150; width:min(520px, calc(100vw - 24px)); display:none; color:#fff; background:#0b0e16; border:1px solid #394150; border-radius:5px; box-shadow:0 12px 32px rgba(0,0,0,.7); overflow:hidden; }
+  .weather-popover.on { display:block; }
+  .weather-popover-title { display:flex; align-items:center; justify-content:space-between; padding:8px 12px; color:#111; background:#f2f2f2; font-size:13px; font-weight:900; letter-spacing:.4px; }
+  .weather-popover-close { border:0; background:transparent; color:#111; font-size:18px; font-weight:900; cursor:pointer; }
+  .weather-forecast-grid { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); }
+  .weather-forecast-col { min-width:0; text-align:center; background:linear-gradient(180deg,#303a4d,#17202d); border-right:1px solid rgba(255,255,255,.12); }
+  .weather-forecast-col:last-child { border-right:0; }
+  .weather-forecast-time { padding:5px 2px; background:#111722; color:#f4f4f4; font-size:10px; font-weight:800; white-space:nowrap; }
+  .weather-forecast-data { min-height:54px; padding:8px 3px 6px; display:flex; flex-direction:column; justify-content:center; gap:2px; }
+  .weather-forecast-pct { font-size:16px; line-height:18px; font-weight:900; font-variant-numeric:tabular-nums; }
+  .weather-forecast-condition { overflow:hidden; color:#e7f332; font-size:9px; font-weight:900; text-overflow:ellipsis; white-space:nowrap; text-transform:uppercase; }
+  .weather-forecast-col.unavailable .weather-forecast-condition { color:#8a8f99; }
+  @media (max-width:520px) {
+    .weather-popover { right:8px; }
+    .weather-forecast-time { font-size:8px; }
+    .weather-forecast-pct { font-size:13px; }
+    .weather-forecast-condition { font-size:7px; }
+  }
 
   /* ─── TIMING TABLE ────────────────────────────────────── */
   .timing-wrap {
@@ -378,8 +398,18 @@
     <div class="weather-bar">
       <div class="weather-item"><span class="lbl">Track</span><span class="val" id="wTrack">—</span></div>
       <div class="weather-item"><span class="lbl">Air</span><span class="val" id="wAir">—</span></div>
-      <div class="weather-item"><span class="lbl">Rain</span><span class="val" id="wRain">—</span></div>
+      <div class="weather-item"><span class="lbl">Rain</span><span class="val" id="wRain">—</span><button class="weather-trigger" id="weatherForecastTrigger" type="button" aria-label="Show weather forecast" aria-controls="weatherForecastPopup" aria-expanded="false">💧</button></div>
       <div class="weather-item"><span class="lbl">Clima</span><span class="val" id="wClima">—</span></div>
+    </div>
+  </div>
+  <div class="weather-popover" id="weatherForecastPopup" role="dialog" aria-label="Weather conditions">
+    <div class="weather-popover-title">WEATHER CONDITIONS<button class="weather-popover-close" id="weatherForecastClose" type="button" aria-label="Close">×</button></div>
+    <div class="weather-forecast-grid">
+      <div class="weather-forecast-col" data-weather-minute="0"><div class="weather-forecast-time">NOW</div><div class="weather-forecast-data"><span class="weather-forecast-pct">—</span><span class="weather-forecast-condition">—</span></div></div>
+      <div class="weather-forecast-col" data-weather-minute="5"><div class="weather-forecast-time">5 MINUTES</div><div class="weather-forecast-data"><span class="weather-forecast-pct">—</span><span class="weather-forecast-condition">—</span></div></div>
+      <div class="weather-forecast-col" data-weather-minute="10"><div class="weather-forecast-time">10 MINUTES</div><div class="weather-forecast-data"><span class="weather-forecast-pct">—</span><span class="weather-forecast-condition">—</span></div></div>
+      <div class="weather-forecast-col" data-weather-minute="15"><div class="weather-forecast-time">15 MINUTES</div><div class="weather-forecast-data"><span class="weather-forecast-pct">—</span><span class="weather-forecast-condition">—</span></div></div>
+      <div class="weather-forecast-col" data-weather-minute="30"><div class="weather-forecast-time">30 MINUTES</div><div class="weather-forecast-data"><span class="weather-forecast-pct">—</span><span class="weather-forecast-condition">—</span></div></div>
     </div>
   </div>
 
@@ -462,6 +492,131 @@ function fmtTempo(t) {
   const min = Math.floor(n / 60);
   const sec = n - min * 60;
   return min + ":" + sec.toFixed(3).padStart(6, "0");
+}
+function renderWeatherForecast(rows) {
+  const byMinute = new Map((Array.isArray(rows) ? rows : []).map(row => [Number(row.minutos), row]));
+  document.querySelectorAll("#weatherForecastPopup .weather-forecast-col").forEach(column => {
+    const forecast = byMinute.get(Number(column.dataset.weatherMinute));
+    const available = forecast && forecast.disponivel && Number.isFinite(Number(forecast.chuva));
+    const pct = column.querySelector(".weather-forecast-pct");
+    const condition = column.querySelector(".weather-forecast-condition");
+    column.classList.toggle("unavailable", !available);
+    pct.textContent = available ? `${Math.round(Number(forecast.chuva))}%` : "—";
+    condition.textContent = available
+      ? `${forecast.icone || ""} ${forecast.condicao || forecast.clima || ""}`.trim().toUpperCase()
+      : "SEM PREVISÃO";
+    column.title = available ? forecast.clima : "Sem amostra disponível para este horário";
+  });
+}
+let rainAudioContext = null;
+let rainAudioUnlocking = false;
+let rainSoundUnlocked = false;
+let heavyRainActive = false;
+let pendingHeavyRainBeep = false;
+let rainAudioUnavailable = false;
+function playHeavyRainBeep() {
+  if (!rainAudioContext || rainAudioContext.state !== "running") {
+    pendingHeavyRainBeep = true;
+    return;
+  }
+
+  const now = rainAudioContext.currentTime;
+  const oscillator = rainAudioContext.createOscillator();
+  const gain = rainAudioContext.createGain();
+  oscillator.type = "sine";
+  oscillator.frequency.setValueAtTime(740, now);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(0.12, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+  oscillator.connect(gain);
+  gain.connect(rainAudioContext.destination);
+  oscillator.start(now);
+  oscillator.stop(now + 0.21);
+}
+async function unlockRainAudio() {
+  if (rainSoundUnlocked || rainAudioUnlocking || rainAudioUnavailable) return;
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextConstructor) {
+    rainAudioUnavailable = true;
+    console.warn("Rain sound alert is unavailable in this browser.");
+    document.removeEventListener("pointerdown", unlockRainAudio);
+    document.removeEventListener("keydown", unlockRainAudio);
+    return;
+  }
+
+  rainAudioUnlocking = true;
+  try {
+    if (!rainAudioContext) rainAudioContext = new AudioContextConstructor();
+    await rainAudioContext.resume();
+    rainSoundUnlocked = true;
+    document.removeEventListener("pointerdown", unlockRainAudio);
+    document.removeEventListener("keydown", unlockRainAudio);
+    if (pendingHeavyRainBeep) {
+      pendingHeavyRainBeep = false;
+      playHeavyRainBeep();
+    }
+  } catch (error) {
+    console.warn("Could not enable the rain sound alert:", error);
+  } finally {
+    rainAudioUnlocking = false;
+  }
+}
+function updateHeavyRainAlert(rows) {
+  const now = Array.isArray(rows)
+    ? rows.find(sample => Number(sample.minutos) === 0)
+    : null;
+  const isHeavyRain = Boolean(now && now.disponivel && Number(now.codigo) >= 4);
+
+  if (!isHeavyRain) {
+    heavyRainActive = false;
+    pendingHeavyRainBeep = false;
+    return;
+  }
+  if (heavyRainActive) return;
+
+  heavyRainActive = true;
+  if (rainSoundUnlocked) playHeavyRainBeep();
+  else pendingHeavyRainBeep = true;
+}
+document.addEventListener("pointerdown", unlockRainAudio);
+document.addEventListener("keydown", unlockRainAudio);
+function formatLeaderboardGap(p, idx, leaderLap) {
+  if (idx === 0) return { text: "Leader", className: "leader" };
+
+  const lapsBehind = Math.max(0, (Number(leaderLap) || 0) - (Number(p.current_lap) || 0));
+  if (lapsBehind > 0) {
+    return {
+      text: `-${lapsBehind} ${lapsBehind === 1 ? "LAP" : "LAPS"}`,
+      className: "dim",
+    };
+  }
+
+  const gap = Number(p.gap);
+  if (p.gap != null && Number.isFinite(gap) && gap > 0) {
+    return { text: "+" + fmtTempo(gap), className: "" };
+  }
+  return { text: "—", className: "dim" };
+}
+function initWeatherForecastPopup() {
+  const trigger = document.getElementById("weatherForecastTrigger");
+  const popup = document.getElementById("weatherForecastPopup");
+  const close = document.getElementById("weatherForecastClose");
+  if (!trigger || !popup) return;
+
+  const setOpen = open => {
+    popup.classList.toggle("on", open);
+    trigger.setAttribute("aria-expanded", String(open));
+  };
+  trigger.addEventListener("click", event => {
+    event.stopPropagation();
+    setOpen(!popup.classList.contains("on"));
+  });
+  close?.addEventListener("click", () => setOpen(false));
+  popup.addEventListener("click", event => event.stopPropagation());
+  document.addEventListener("click", () => setOpen(false));
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") setOpen(false);
+  });
 }
 function tyreClass(nome) {
   const n = String(nome || "")
@@ -871,6 +1026,8 @@ async function atualizar() {
     document.getElementById("wTrack").textContent = (sessao.temp_pista ?? "—") + "°C";
     document.getElementById("wAir").textContent   = (sessao.temp_ar    ?? "—") + "°C";
     document.getElementById("wRain").textContent  = (sessao.chance_chuva ?? 0) + "%";
+    renderWeatherForecast(sessao.previsao_clima);
+    updateHeavyRainAlert(sessao.previsao_clima);
     document.getElementById("wClima").textContent = sessao.clima || "—";
 
     const tbody = document.getElementById("tabela_pilotos");
@@ -928,10 +1085,9 @@ async function atualizar() {
         tr.appendChild(tdDriver);
 
         const tdGap = document.createElement("td");
-        const isLeader = p.gap != null && p.gap === 0;
-        tdGap.className = "num" + (isLeader ? " leader" : "");
-        tdGap.textContent = isLeader ? "Leader" :
-                            p.gap != null ? "+" + fmtTempo(p.gap) : "—";
+        const gapDisplay = formatLeaderboardGap(p, idx, ordered[0]?.current_lap);
+        tdGap.className = "num" + (gapDisplay.className ? " " + gapDisplay.className : "");
+        tdGap.textContent = gapDisplay.text;
         tr.appendChild(tdGap);
 
         const tdInt = document.createElement("td");
@@ -1055,6 +1211,7 @@ async function atualizar() {
 }
 
 setInterval(atualizar, 1000);
+initWeatherForecastPopup();
 atualizar();
 </script>
 

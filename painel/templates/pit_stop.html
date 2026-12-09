@@ -372,7 +372,7 @@
     <div id="root">
         <div class="loading">
             <div class="loading-content">
-                <div className="loading-spinner">🏎️</div>
+                <div class="loading-spinner">🏎️</div>
                 <h2 style="font-size: 2rem; font-weight: bold; margin-top: 20px;">Carregando dados...</h2>
             </div>
         </div>
@@ -605,7 +605,7 @@
                         let rSquared = 0;
 
                         if (n >= 4) {
-                            const regression = linearRegression(tempos);
+                            const regression = linearRegression(tempos, temposVoltas);
                             deltaPerLap = regression.slope;
                             rSquared = regression.rSquared;
                         }
@@ -758,9 +758,11 @@
                 .sort((a, b) => (a.posicao || 99) - (b.posicao || 99));
             };
 
-            const linearRegression = (y) => {
+            const linearRegression = (y, x) => {
                 const n = y.length;
-                const x = Array.from({ length: n }, (_, i) => i);
+                if (!Array.isArray(x) || x.length !== n) {
+                    x = Array.from({ length: n }, (_, i) => i);
+                }
 
                 const xMean = x.reduce((a, b) => a + b, 0) / n;
                 const yMean = y.reduce((a, b) => a + b, 0) / n;
@@ -852,14 +854,17 @@
 
                 if (!driver1 || !driver2) return null;
 
-                const avgTime1 = driver1.stints.reduce((sum, s) => sum + (s.avgTime || 0), 0) / (driver1.stints.length || 1);
-                const avgTime2 = driver2.stints.reduce((sum, s) => sum + (s.avgTime || 0), 0) / (driver2.stints.length || 1);
-
-                const avgDelta1 = driver1.stints.reduce((sum, s) => sum + (s.deltaPerLap || 0), 0) / (driver1.stints.length || 1);
-                const avgDelta2 = driver2.stints.reduce((sum, s) => sum + (s.deltaPerLap || 0), 0) / (driver2.stints.length || 1);
-
-                const consistency1 = driver1.stints.reduce((sum, s) => sum + (s.consistency || 0), 0) / (driver1.stints.length || 1);
-                const consistency2 = driver2.stints.reduce((sum, s) => sum + (s.consistency || 0), 0) / (driver2.stints.length || 1);
+                const validStints1 = driver1.stints.filter(s => Number(s.avgTime) > 0);
+                const validStints2 = driver2.stints.filter(s => Number(s.avgTime) > 0);
+                const average = (stints, key) => stints.length
+                    ? stints.reduce((sum, s) => sum + (Number(s[key]) || 0), 0) / stints.length
+                    : 0;
+                const avgTime1 = average(validStints1, 'avgTime');
+                const avgTime2 = average(validStints2, 'avgTime');
+                const avgDelta1 = average(validStints1, 'deltaPerLap');
+                const avgDelta2 = average(validStints2, 'deltaPerLap');
+                const consistency1 = average(validStints1, 'consistency');
+                const consistency2 = average(validStints2, 'consistency');
 
                 const desg1 = driver1.stints.map(s => s.desgasteJogoPorVolta || 0).filter(v => v > 0);
                 const desg2 = driver2.stints.map(s => s.desgasteJogoPorVolta || 0).filter(v => v > 0);
@@ -879,7 +884,7 @@
                 };
             };
 
-            const MiniChart = ({ stint, isFastestInStint = false }) => {
+            const MiniChart = React.useMemo(() => ({ stint, isFastestInStint = false }) => {
                 const canvasRef = useRef(null);
                 const pointsRef = useRef([]);
                 const chartMetricsRef = useRef({ paddingLeft: 5, paddingTop: 24, chartWidth: 0, chartHeight: 0 });
@@ -943,7 +948,7 @@
 
                     const timeRange = maxTime - minTime || 1;
                     
-                    const padding = { top: 24, right: 10, bottom: 25, left: 5 };
+                    const padding = { top: 24, right: 28, bottom: 25, left: 5 };
                     const chartWidth  = width  - padding.left - padding.right;
                     const chartHeight = height - padding.top  - padding.bottom;
 
@@ -1026,7 +1031,7 @@
                         const rawY = padding.top + ((maxTime - tempo) / timeRange) * chartHeight;
                         const y = Math.max(padding.top + 5, rawY);
 
-                        pointsRef.current.push({ x, y, tempo, idx: i });
+                        pointsRef.current.push({ x, y, tempo, numVolta, idx: i });
 
                         ctx.beginPath();
                         ctx.arc(x, y + 1, 5, 0, Math.PI * 2);
@@ -1142,11 +1147,8 @@
                     ctx.fillStyle = '#666';
                     ctx.font = '10px Titillium Web';
                     ctx.textAlign = 'center';
-                    const _tv = stint.temposVoltas || [];
-                    const _iniLbl = _tv.length > 0 ? String(_tv[0]) : String(stint.volta_inicio || 1);
-                    const _fimLbl = _tv.length > 0 ? String(_tv[_tv.length - 1]) : String(tempos.length);
-                    ctx.fillText(_iniLbl, padding.left, height - 8);
-                    ctx.fillText(_fimLbl, padding.left + chartWidth, height - 8);
+                    ctx.fillText(`V${stIni}`, padding.left, height - 8);
+                    ctx.fillText(`V${stFim}`, padding.left + chartWidth, height - 8);
 
                 }, [stint, tyreColor.bg, pv]);
 
@@ -1362,17 +1364,16 @@
                                 >
                                     {hover.kind === 'sc'
                                         ? `${hover.scTipo === 'VSC' ? '🟡 VSC' : '🚨 SC'} · Volta ${hover.scIni}${hover.scFim !== hover.scIni ? ` → ${hover.scFim}` : ''}`
-                                        : `V${(stint.temposVoltas && stint.temposVoltas[hover.idx]) || ((stint.volta_inicio || 1) + hover.idx)} · ${formatTime(hover.tempo)}`
+                                        : `V${hover.numVolta} · ${formatTime(hover.tempo)}`
                                     }
                                 </div>
                             )}
                         </div>
                     </div>
                 );
-            };
+            }, []);
 
-            const ComparisonView = () => {
-                const stats = getComparisonStats();
+            const ComparisonView = React.useMemo(() => ({ data, compareDrivers, stats, toggleCompareDriver }) => {
                 const driver1Data = data.pilotos.find(p => p.nome === compareDrivers[0]);
                 const driver2Data = data.pilotos.find(p => p.nome === compareDrivers[1]);
 
@@ -1502,7 +1503,7 @@
                                 <div className="comparison-stats" style={{ borderTop:'none', marginTop:0, paddingTop:0 }}>
                                     <div className="stat-card">
                                         <div className="label">Mais Rápido</div>
-                                        <div className={`value ${stats.timeDiff > 0 ? 'green' : 'red'}`}>
+                                        <div className={`value ${stats.timeDiff < 0 ? 'green' : stats.timeDiff > 0 ? 'red' : 'delta-zero'}`}>
                                             {Math.abs(stats.timeDiff).toFixed(3)}s
                                         </div>
                                         <div className="driver">{stats.fasterDriver}</div>
@@ -1535,9 +1536,9 @@
                         )}
                     </div>
                 );
-            };
+            }, []);
 
-            const TimelinePitStops = ({ pilotos, sessao }) => {
+            const TimelinePitStops = React.useMemo(() => ({ pilotos, sessao }) => {
                 const getTyreCode = (compound) => {
                     if (!compound) return 'M';
                     const c = compound.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -1679,7 +1680,7 @@
                         </div>
                     </div>
                 );
-            };
+            }, []);
 
             if (isLoading) {
                 return (
@@ -1809,7 +1810,12 @@
                     )}
 
                     {viewMode === 'compare' ? (
-                        <ComparisonView />
+                        <ComparisonView
+                            data={data}
+                            compareDrivers={compareDrivers}
+                            stats={getComparisonStats()}
+                            toggleCompareDriver={toggleCompareDriver}
+                        />
                     ) : viewMode === 'timeline' ? (
                         <TimelinePitStops pilotos={data.pilotos} sessao={data.sessao} />
                     ) : (
@@ -2071,7 +2077,7 @@
                         <div className="compound-card-head">
                           <div>
                             <div className="compound-card-name">
-                              C{compostos.length - compostos.indexOf(c)} <strong>{c.nome.toUpperCase()}</strong>
+                              {`C${({ SS: 1, S: 2, M: 3, H: 4, I: 5, W: 6 })[c.code]}`} <strong>{c.nome.toUpperCase()}</strong>
                             </div>
                           </div>
                           <div className="compound-card-laps">
@@ -2125,6 +2131,7 @@
                         <th>VOLTAS</th>
                         <th>MELHOR VOLTA</th>
                         <th>% DO COMPOSTO</th>
+                        <th>DESGASTE/V</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2148,10 +2155,10 @@
                             <td>{pl.voltas}</td>
                             <td>{fmtTime(pl.melhorVolta)}</td>
                             <td>
-                            {pl.desgasteJogoMedio > 0 ? `${pl.desgasteJogoMedio.toFixed(1)}%` : `${pctP.toFixed(0)}%`}
-                           <span className="compound-detail-bar">
-                           <span className="compound-detail-bar-fill" style={{ width: `${pl.desgasteJogoMedio || pctP}%`, background: abertoComp.cor }} />
-                           </span>
+                              {`${pctP.toFixed(0)}%`}
+                              <span className="compound-detail-bar">
+                                <span className="compound-detail-bar-fill" style={{ width: `${pctP}%`, background: abertoComp.cor }} />
+                              </span>
                             </td>
                             <td style={{ color: pl.desgasteJogoMedio > 0 ? '#ffd400' : '#5a5d78' }}>
                               {pl.desgasteJogoMedio > 0
@@ -2184,6 +2191,7 @@
             const maxLaps = Math.max(pv1.length, pv2.length, 1);
 
             useEffect(() => {
+                pointsRef.current = [];
                 if (!canvasRef.current) return;
                 const canvas = canvasRef.current;
                 const ctx = canvas.getContext('2d');
@@ -2246,13 +2254,15 @@
                     
                     // Preenchimento (Área)
                     ctx.beginPath();
+                    let lastX = padding.left;
                     data.forEach((val, i) => {
                         const x = padding.left + (i / Math.max(maxLaps - 1, 1)) * chartW;
                         const y = wearY(val);
+                        lastX = x;
                         if (i === 0) ctx.moveTo(x, y);
                         else ctx.lineTo(x, y);
                     });
-                    ctx.lineTo(padding.left + chartW, padding.top + chartH);
+                    ctx.lineTo(lastX, padding.top + chartH);
                     ctx.lineTo(padding.left, padding.top + chartH);
                     ctx.closePath();
                     ctx.fillStyle = fillColor;
@@ -2389,11 +2399,11 @@
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '15px' }}>
                                 <span style={{ color: '#ff2d2d', fontWeight: 'bold' }}>{driver1Name.split(' ').pop()}:</span>
-                                <span>{hover.wear1 !== null ? `Pneu ${hover.wear1.toFixed(0)}%` : 'Sem pneu'}</span>
+                                <span>{hover.wear1 != null && Number.isFinite(Number(hover.wear1)) ? `Pneu ${Number(hover.wear1).toFixed(0)}%` : 'Sem pneu'}</span>
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '15px', marginTop: '2px' }}>
                                 <span style={{ color: '#ffd400', fontWeight: 'bold' }}>{driver2Name.split(' ').pop()}:</span>
-                                <span>{hover.wear2 !== null ? `Pneu ${hover.wear2.toFixed(0)}%` : 'Sem pneu'}</span>
+                                <span>{hover.wear2 != null && Number.isFinite(Number(hover.wear2)) ? `Pneu ${Number(hover.wear2).toFixed(0)}%` : 'Sem pneu'}</span>
                             </div>
                         </div>
                     )}
@@ -2775,10 +2785,10 @@ async function instaCap(outW, outH, label) {
     ctx.drawImage(canvas, dx, dy, dw, dh);
 
     ctx.fillStyle = 'rgba(255,255,255,0.25)';
-    ctx.font = 'bold 18px sans-serif';
+    ctx.font = `bold ${18 * pixelRatio}px sans-serif`;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
-    ctx.fillText('F1 Telemetry', outW - 14, outH - 10);
+    ctx.fillText('F1 Telemetry', out.width - 14 * pixelRatio, out.height - 10 * pixelRatio);
 
     msg.textContent = 'Salvando...';
     const link = document.createElement('a');
