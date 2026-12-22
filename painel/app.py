@@ -11,7 +11,14 @@ import time
 import unicodedata
 # Garante que a raiz do projeto está no path para achar a pasta Bot
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+try:
+    from Javes.api import javes_bp
 
+    app.register_blueprint(javes_bp)
+    print("[Javes] API ligada em /api/javes/status")
+except Exception as erro:
+    print(f"[Javes] nao ligou: {erro}")
+    
 app = Flask(__name__)
 STATIC_PATH = os.path.join(os.path.dirname(__file__), "static")
 DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "f1_telemetry.db"))

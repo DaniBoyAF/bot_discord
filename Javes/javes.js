@@ -53,7 +53,12 @@
     ".javes-item.info{border-left-color:#3aa0ff}",
     ".javes-titulo{font-weight:900;font-size:14px}.javes-texto{color:#c9c9d6;font-size:13px;line-height:1.45;margin-top:2px}",
     ".javes-vazio{color:#9a9aad;font-size:13px;line-height:1.55;padding:12px}",
-    ".javes-caixa.fechada .javes-lista{display:none}"
+    ".javes-caixa.fechada .javes-lista{display:none}",
+    ".javes-radio{display:flex;align-items:center;gap:9px;padding:10px 14px;border-top:1px solid #23232f}",
+    ".javes-radio-botao{background:#e10600;color:#fff;border:0;border-radius:999px;padding:7px 13px;",
+    "font-weight:900;font-size:12px;letter-spacing:1px;cursor:pointer}",
+    ".javes-radio-botao.ouvindo{background:#2ecc71;color:#07130b}",
+    ".javes-radio-status{color:#c9c9d6;font-size:12px;line-height:1.35}"
   ].join("");
   document.head.appendChild(estilo);
 
@@ -67,7 +72,11 @@
       '<div class="javes-status"><span class="javes-ponto"></span><span class="javes-status-texto">Conectando...</span></div>' +
       '<button class="javes-botao" type="button" title="Mostrar/ocultar">–</button>' +
     "</div>" +
-    '<div class="javes-lista"><div class="javes-vazio">Aguardando telemetria...</div></div>';
+    '<div class="javes-lista"><div class="javes-vazio">Aguardando telemetria...</div></div>' +
+    '<div class="javes-radio">' +
+      '<button class="javes-radio-botao" type="button">RADIO</button>' +
+      '<div class="javes-radio-status">Radio desligado. Clica para ativar a escuta.</div>' +
+    "</div>";
   document.body.appendChild(caixa);
 
   var ponto = caixa.querySelector(".javes-ponto");
@@ -181,6 +190,147 @@
     }).join("");
   }
 
+
+  // ------------------------------------------------------------------
+  // Radio ocioso: escuta continua esperando a palavra de ativacao
+  // ("radio", "engenheiro" ou "javes"), manda a pergunta para
+  // /api/javes/radio e fala a resposta com o TTS do navegador.
+  // Depois de responder, fica 15s em conversa: pode perguntar de novo
+  // sem repetir a palavra de ativacao.
+  // ------------------------------------------------------------------
+  var radioBotao = caixa.querySelector(".javes-radio-botao");
+  var radioStatus = caixa.querySelector(".javes-radio-status");
+  var Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var reconhecimento = null;
+  var radioLigado = false;
+  var falando = false;
+  var processando = false;
+  var conversaAte = 0;
+  var PALAVRAS_ATIVACAO = ["radio", "engenheiro", "javes"];
+
+  function normalizarTexto(texto) {
+    return String(texto || "").toLowerCase()
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+
+  function statusRadio(texto) { radioStatus.textContent = texto; }
+
+  function falar(texto) {
+    if (!("speechSynthesis" in window)) { statusRadio(texto); return; }
+    falando = true;
+    if (reconhecimento) { try { reconhecimento.stop(); } catch (_) {} }
+    window.speechSynthesis.cancel();
+    var fala = new SpeechSynthesisUtterance(texto);
+    fala.lang = "pt-BR";
+    fala.rate = 1.05;
+    fala.pitch = 0.9;
+    var voz = window.speechSynthesis.getVoices()
+      .find(function (v) { return v.lang && v.lang.toLowerCase().indexOf("pt") === 0; });
+    if (voz) fala.voice = voz;
+    fala.onend = fala.onerror = function () {
+      falando = false;
+      conversaAte = Date.now() + 15000;
+      statusRadio("Pode perguntar de novo, sem falar radio.");
+      reiniciarEscuta();
+    };
+    statusRadio(texto);
+    window.speechSynthesis.speak(fala);
+  }
+
+  async function perguntar(pergunta) {
+    if (processando || !pergunta) return;
+    processando = true;
+    statusRadio("Voce: " + pergunta);
+    try {
+      var respostaHttp = await fetch(apiBase + "/api/javes/radio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pergunta: pergunta })
+      });
+      var dados = await respostaHttp.json();
+      falar(dados.resposta || "Nao consegui responder agora.");
+    } catch (_) {
+      falar("Sem conexao com a Javes agora.");
+    } finally {
+      processando = false;
+    }
+  }
+
+  function tratarFala(transcricao) {
+    if (falando || processando) return;
+    var texto = normalizarTexto(transcricao).trim();
+    if (!texto) return;
+
+    if (Date.now() < conversaAte) { void perguntar(texto); return; }
+
+    for (var i = 0; i < PALAVRAS_ATIVACAO.length; i++) {
+      var palavra = PALAVRAS_ATIVACAO[i];
+      var posicao = texto.indexOf(palavra);
+      if (posicao >= 0) {
+        var resto = texto.slice(posicao + palavra.length).replace(/^[\s,.:;-]+/, "").trim();
+        if (resto.length >= 3) { void perguntar(resto); }
+        else {
+          conversaAte = Date.now() + 15000;
+          falar("Pode falar.");
+        }
+        return;
+      }
+    }
+    // Sem palavra de ativacao: continua ocioso, ignorando a conversa.
+  }
+
+  function reiniciarEscuta() {
+    if (!radioLigado || falando || !reconhecimento) return;
+    try { reconhecimento.start(); } catch (_) { /* ja estava escutando */ }
+  }
+
+  function ligarRadio() {
+    if (!Reconhecimento) {
+      statusRadio("Este navegador nao tem reconhecimento de voz. Usa o Chrome ou o Edge.");
+      return;
+    }
+    reconhecimento = new Reconhecimento();
+    reconhecimento.lang = "pt-BR";
+    reconhecimento.continuous = true;
+    reconhecimento.interimResults = false;
+    reconhecimento.onresult = function (evento) {
+      for (var i = evento.resultIndex; i < evento.results.length; i++) {
+        if (evento.results[i].isFinal) tratarFala(evento.results[i][0].transcript);
+      }
+    };
+    reconhecimento.onerror = function (evento) {
+      if (evento.error === "not-allowed" || evento.error === "service-not-allowed") {
+        radioLigado = false;
+        radioBotao.classList.remove("ouvindo");
+        radioBotao.textContent = "RADIO";
+        statusRadio("Microfone bloqueado. Libera a permissao no navegador e clica de novo.");
+      }
+    };
+    reconhecimento.onend = function () {
+      if (radioLigado && !falando) setTimeout(reiniciarEscuta, 300);
+    };
+    radioLigado = true;
+    radioBotao.classList.add("ouvindo");
+    radioBotao.textContent = "OUVINDO";
+    statusRadio('Radio ocioso. Fala "radio" e a pergunta. Ex.: "radio, como ta meu pneu?"');
+    reiniciarEscuta();
+  }
+
+  function desligarRadio() {
+    radioLigado = false;
+    conversaAte = 0;
+    if (reconhecimento) { try { reconhecimento.stop(); } catch (_) {} }
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    falando = false;
+    radioBotao.classList.remove("ouvindo");
+    radioBotao.textContent = "RADIO";
+    statusRadio("Radio desligado. Clica para ativar a escuta.");
+  }
+
+  radioBotao.addEventListener("click", function () {
+    if (radioLigado) desligarRadio(); else ligarRadio();
+  });
+
   // ------------------------------------------------------------------
   // Conexao com a API (mesma origem: painel na 5000 ou API sozinha na 5050)
   // ------------------------------------------------------------------
@@ -198,6 +348,8 @@
     pagina: pagina,
     gerarInsights: gerarInsights,
     ultimoEstado: function () { return ultimoEstado; },
-    insights: function () { return ultimosInsights; }
+    insights: function () { return ultimosInsights; },
+    perguntar: perguntar,
+    falar: falar
   };
 })();

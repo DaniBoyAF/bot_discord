@@ -39,6 +39,7 @@ from collections.abc import Callable
 
 from flask import Blueprint, Flask, Response, jsonify, request
 
+from Javes import analisador
 from Javes.estado import montar_estado
 
 # O tipo declarado evita o VS Code inferir "None" a partir do except e
@@ -166,6 +167,19 @@ def estado():
     """Retrato atual da corrida. ?completo=1 traz todos os campos."""
     completo = request.args.get("completo", "").lower() in ("1", "true", "sim")
     return jsonify(montar_estado(completo=completo))
+
+
+@javes_bp.post("/radio")
+def radio():
+    """Radio do engenheiro, sem Gemini: pergunta em texto, resposta curta.
+
+    Corpo JSON: {"pergunta": "como ta meu pneu?", "piloto": "nome ou indice"}
+    O campo piloto e opcional; sem ele, responde pelo piloto humano.
+    """
+    dados = request.get_json(silent=True) or {}
+    pergunta = dados.get("pergunta") or request.form.get("pergunta") or ""
+    foco = dados.get("piloto") or request.form.get("piloto")
+    return jsonify(analisador.responder_radio(pergunta, foco=foco))
 
 
 @javes_bp.get("/stream")
