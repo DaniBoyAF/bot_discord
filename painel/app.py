@@ -11,6 +11,11 @@ import time
 import unicodedata
 # Garante que a raiz do projeto está no path para achar a pasta Bot
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+
+app = Flask(__name__)
+STATIC_PATH = os.path.join(os.path.dirname(__file__), "static")
+DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "f1_telemetry.db"))
 try:
     from Javes.api import javes_bp
 
@@ -18,11 +23,6 @@ try:
     print("[Javes] API ligada em /api/javes/status")
 except Exception as erro:
     print(f"[Javes] nao ligou: {erro}")
-    
-app = Flask(__name__)
-STATIC_PATH = os.path.join(os.path.dirname(__file__), "static")
-DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "f1_telemetry.db"))
-
 def _init_database():
     conn = sqlite3.connect(DB_PATH, timeout=30)
     try:
