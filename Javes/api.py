@@ -112,16 +112,25 @@ def _status_parser() -> dict:
 # ----------------------------------------------------------------------
 # Rotas
 # ----------------------------------------------------------------------
-# static_folder: serve Javes/paginas/javes.js em /javes/static/javes.js,
-# para o painel.html e o mapa.html incluirem a camada da Javes com uma
-# linha de <script>, sem copiar arquivo para dentro de painel/.
+# static_folder: serve o Javes/javes.js (do lado deste api.py) em
+# /javes/static/javes.js, para o painel.html e o mapa.html incluirem a
+# camada da Javes com uma linha de <script>, sem copiar arquivo para
+# dentro de painel/.
 javes_bp = Blueprint(
     "javes",
     __name__,
     url_prefix="/api/javes",
-    static_folder="paginas",
+    static_folder=".",
     static_url_path="/javes/static",
 )
+
+
+@javes_bp.before_app_request
+def _so_o_javes_js():
+    # A pasta estatica e a propria Javes/, entao sem esta trava daria
+    # para baixar os .py pelo navegador. So o javes.js sai daqui.
+    if request.path.startswith("/javes/static/") and request.path != "/javes/static/javes.js":
+        return "", 404
 
 
 @javes_bp.after_request
