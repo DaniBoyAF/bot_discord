@@ -112,7 +112,16 @@ def _status_parser() -> dict:
 # ----------------------------------------------------------------------
 # Rotas
 # ----------------------------------------------------------------------
-javes_bp = Blueprint("javes", __name__, url_prefix="/api/javes")
+# static_folder: serve Javes/paginas/javes.js em /javes/static/javes.js,
+# para o painel.html e o mapa.html incluirem a camada da Javes com uma
+# linha de <script>, sem copiar arquivo para dentro de painel/.
+javes_bp = Blueprint(
+    "javes",
+    __name__,
+    url_prefix="/api/javes",
+    static_folder="paginas",
+    static_url_path="/javes/static",
+)
 
 
 @javes_bp.after_request
