@@ -1,0 +1,5 @@
+discord.py[voice]>=2.5,<3
+discord-ext-voice-recv>=0.5.2a179,<0.6
+edge-tts>=7.0
+google-genai>=1.0,<2
+imageio-ffmpeg>=0.5.1,<0.6

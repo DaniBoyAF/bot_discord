@@ -130,7 +130,8 @@
   canvas { display:block; width:100%; flex:1; cursor:grab; min-height:0; }
   canvas.arrastando { cursor:grabbing; }
 
-  .bar { position:absolute; top:54px; left:12px; right:12px; display:flex; gap:10px; align-items:center; padding:8px 12px; border-radius:10px; background:rgba(10,10,10,.75); backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,.08); font-size:12px; z-index:45; flex-wrap:wrap; }
+  .bar { position:absolute; top:54px; left:12px; right:12px; display:flex; gap:10px; align-items:center; padding:8px 12px; border-radius:10px; background:rgba(10,10,10,.75); backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,.08); font-size:12px; z-index:45; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; }
+  .bar > * { flex-shrink:0; }
   .bar label { display:flex; align-items:center; gap:6px; text-transform:uppercase; letter-spacing:.6px; font-size:10px; color:#aaa; }
   .bar select, .bar button { background:#111; color:#fff; border:1px solid #333; padding:5px 10px; border-radius:6px; font-family:inherit; font-size:11px; cursor:pointer; outline:none; }
   .bar select:hover, .bar button:hover { background:#1a1a1a; }
@@ -146,7 +147,7 @@
   .leg-ers { display:flex; gap:12px; margin-top:6px; font-size:10px; font-weight:700; }
   .leg-ers span { display:flex; align-items:center; gap:4px; }
 
-  .toast { position:fixed; top:54px; right:16px; z-index:100; display:none; flex-direction:column; gap:4px; padding:10px 14px; border-radius:8px; background:rgba(20,10,10,.95); backdrop-filter:blur(8px); border:1px solid rgba(239,68,68,.5); font-size:11px; min-width:220px; max-width:320px; box-shadow:0 8px 24px rgba(0,0,0,.6); }
+  .toast { position:fixed; top:118px; right:16px; z-index:100; display:none; flex-direction:column; gap:4px; padding:10px 14px; border-radius:8px; background:rgba(20,10,10,.95); backdrop-filter:blur(8px); border:1px solid rgba(239,68,68,.5); font-size:11px; min-width:220px; max-width:320px; max-height:calc(100vh - 140px); overflow-y:auto; box-shadow:0 8px 24px rgba(0,0,0,.6); }
   .toast.on { display:flex; }
   .toast .title { color:#ef4444; font-weight:800; letter-spacing:.5px; font-size:10px; text-transform:uppercase; padding-bottom:5px; border-bottom:1px solid rgba(239,68,68,.25); margin-bottom:3px; }
   .toast .item { display:flex; justify-content:space-between; gap:12px; color:#eee; }
@@ -404,6 +405,10 @@
       <div class="weather-popover-title">📻 RÁDIO DO ENGENHEIRO<button class="weather-popover-close" id="settingsClose" type="button" aria-label="Fechar">×</button></div>
       <div class="settings-body">
         <label class="settings-row"><span>Ativar rádio por voz</span><input type="checkbox" id="cfgRadioEnabled"></label>
+        <label class="settings-row"><span>Bot sempre ativo na call do Discord</span><input type="checkbox" id="cfgDiscordAlwaysOn"></label>
+        <label class="settings-row"><span>Responder na call do Discord</span><input type="checkbox" id="cfgDiscordVoice"></label>
+        <div class="settings-status">Configure DISCORD_AUTO_JOIN_USER_ID no servidor. O bot seguirá somente essa conta e entrará na call ao abrir a página.</div>
+        <div class="settings-status">Se o bot não estiver conectado a uma call, o navegador usa a voz local.</div>
         <label class="settings-row"><span>Escuta contínua ("Rádio" / "Engenheiro")</span><input type="checkbox" id="cfgRadioHandsFree"></label>
         <div class="settings-status">Escuta contínua usa o microfone do navegador. Chave Gemini: configure no servidor.</div>
         <label class="settings-row">
@@ -462,6 +467,7 @@
           <div class="settings-actions">
             <button type="button" class="settings-test-btn" id="cfgTestRadio" title="Ouvir resumo local (atalho: R)">📻 Falar agora</button>
             <button type="button" class="settings-test-btn" id="cfgMicTalkBtn" title="Gravar pergunta de voz (atalho: V)">🎤 Falar (V)</button>
+            <button type="button" class="settings-test-btn" id="btnAlwaysListen" title="Manter microfone sempre ouvindo na página">🎙️ Sempre: ON</button>
           </div>
         </div>
         <div class="settings-status" id="cfgMicHeard" aria-live="polite">Diga "Rádio" para fazer uma pergunta.</div>
@@ -598,6 +604,7 @@ const state = {
   pista: null, pistaKey: null,
   tracado: [], ultimoLid: null,
   tracadoDirty: false, tracadoRevision: 0,
+  loadingTrack: false,
   recording: true,
   voltaCompleta: false,
   pilotos: [], sessao: {},
@@ -624,15 +631,67 @@ let _liveClock = {
 const RASTRO_MIN = 0.5;
 const RASTRO_MAX = 140;
 const PONTOS_POR_SEGMENTO = 5000;
-const MIN_PONTOS_VOLTA = 120;
-const MIN_DISTANCIA_VOLTA = 1500;
+const MIN_PONTOS_VOLTA = 250;
+const MIN_DISTANCIA_VOLTA = 2800;
 const ERS_LIVE_MAX_SAMPLES = 180 * 10;
 const LS_KEY = "f1_track_layouts_v1";
+let _trackLoadSeq = 0;
 
 function countTrailPoints(segments) {
   return Array.isArray(segments)
     ? segments.reduce((total, segment) => total + (Array.isArray(segment) ? segment.length : 0), 0)
     : 0;
+}
+
+function trailDistance(segments) {
+  if (!Array.isArray(segments)) return 0;
+  let total = 0;
+  for (const seg of segments) {
+    if (!Array.isArray(seg) || seg.length < 2) continue;
+    for (let i = 1; i < seg.length; i++) {
+      const d = Math.hypot(seg[i].x - seg[i - 1].x, seg[i].z - seg[i - 1].z);
+      if (d <= RASTRO_MAX) total += d;
+    }
+  }
+  return total;
+}
+
+function isTrackComplete(segments) {
+  if (countTrailPoints(segments) < MIN_PONTOS_VOLTA) return false;
+  const pts = [];
+  for (const seg of segments) {
+    if (Array.isArray(seg)) for (const p of seg) pts.push(p);
+  }
+  if (pts.length < MIN_PONTOS_VOLTA) return false;
+
+  const inicio = pts[0];
+  let distAcum = 0;
+  let saiu = false;
+
+  for (let i = 1; i < pts.length; i++) {
+    const passo = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    if (passo <= RASTRO_MAX) distAcum += passo;
+    const distInicio = Math.hypot(pts[i].x - inicio.x, pts[i].z - inicio.z);
+    if (distInicio > 250) saiu = true;
+    if (saiu && distAcum >= MIN_DISTANCIA_VOLTA && distInicio < 120) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function ersSampleTimestamp(sample) {
+  const timestamp = Number(sample?.t ?? sample?.ts);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function ersSampleKey(sample) {
+  const timestamp = ersSampleTimestamp(sample);
+  if (timestamp !== null) return `t:${timestamp}`;
+  return `fallback:${JSON.stringify([
+    sample?.x, sample?.z, sample?.ers, sample?.mode,
+    sample?.deploy, sample?.harvest, sample?.spd, sample?.lap,
+  ])}`;
 }
 
 const CLICK_THRESHOLD  = 8;
@@ -726,37 +785,45 @@ async function ls_load(track) {
     const r = await fetch(`${API_BASE}/${encodeURIComponent(track)}`, { cache: "no-store" });
     if (r.ok) {
       const j = await r.json();
-      if (j.ok && Array.isArray(j.segmentos) && j.segmentos.length) {
-        backendSegments = j.segmentos.filter(s => Array.isArray(s) && s.length > 0);
+      const raw = j?.segmentos || j?.segments;
+      if (j?.ok && Array.isArray(raw) && raw.length) {
+        backendSegments = raw.filter(s => Array.isArray(s) && s.length > 0);
       }
     }
   } catch (e) {
     console.warn("ls_load: backend indisponível, caindo no localStorage", e);
   }
 
-  let localData = { updated_at: 0, segmentos: [] };
+  let localSegments = [];
   try {
     const raw = localStorage.getItem(LS_KEY + "::" + track);
     if (raw) {
       const arr = JSON.parse(raw);
-      const segmentos = Array.isArray(arr) ? arr : arr?.segmentos;
-      localData = {
-        updated_at: Number(arr?.updated_at) || 0,
-        segmentos: Array.isArray(segmentos) ? segmentos.filter(s => Array.isArray(s) && s.length > 0) : [],
-      };
+      const segs = Array.isArray(arr) ? arr : arr?.segmentos;
+      localSegments = Array.isArray(segs) ? segs.filter(s => Array.isArray(s) && s.length > 0) : [];
     }
-  } catch { localData = { updated_at: 0, segmentos: [] }; }
+  } catch { localSegments = []; }
 
-  if (countTrailPoints(backendSegments) > 0) {
+  const backendComplete = isTrackComplete(backendSegments);
+  const localComplete = isTrackComplete(localSegments);
+  const backendDist = trailDistance(backendSegments);
+  const localDist = trailDistance(localSegments);
+  const usarLocal =
+    (!backendComplete && localComplete) ||
+    (backendComplete === localComplete && localDist > backendDist + 100);
+  const escolhido = usarLocal ? localSegments : backendSegments;
+
+  if (usarLocal && countTrailPoints(localSegments) > 0) {
+    salvarNoBackendDebounced(track, localSegments, state.pista, state.tracadoRevision);
+  } else if (countTrailPoints(backendSegments) > 0) {
     try {
       localStorage.setItem(LS_KEY + "::" + track, JSON.stringify({
         updated_at: Date.now(),
         segmentos: backendSegments,
       }));
     } catch {}
-    return backendSegments;
   }
-  return localData.segmentos;
+  return escolhido;
 }
 
 function ls_save(track, segmentos) {
@@ -962,11 +1029,11 @@ function push_ponto(x, z, speed) {
     state.tracadoDirty = true;
     state.tracadoRevision++;
     _invalidarCacheTrail();
-    return;
+    return true;
   }
   const last = seg[seg.length - 1];
   const d = Math.hypot(x - last.x, z - last.z);
-  if (d < RASTRO_MIN) return;
+  if (d < RASTRO_MIN) return false;
   if (d > RASTRO_MAX) {
     if (segs.length >= 2 && seg.length < 5) segs.pop();
     segs.push([{ x, z, speed }]);
@@ -979,6 +1046,7 @@ function push_ponto(x, z, speed) {
   if (state.voltaCompleta && segs.length > 300) segs.shift();
 
   _invalidarCacheTrail();
+  return true;
 }
 
 function resize() {
@@ -1159,6 +1227,9 @@ function _getPos(p) {
 const _offTrail    = document.createElement('canvas');
 const _offTrailCtx = _offTrail.getContext('2d');
 let   _offTrailKey = '';
+const _offERS = document.createElement('canvas');
+const _offERSCtx = _offERS.getContext('2d');
+let _offERSKey = '';
 
 function _trailCacheKey(b, W, H) {
   const totalPts = state.tracado.reduce((a, s) => a + s.length, 0);
@@ -1243,40 +1314,52 @@ function _drawTrailToOffscreen(b, W, H) {
 // NOVO: Desenha as amostras de ERS do piloto selecionado
 function drawERS(b) {
   if (!state.ersSamples || state.ersSamples.length < 2) return;
-  const escala = Math.min(2, state.escala);
-  ctx.lineWidth = 6 * escala;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  const W = canvas.clientWidth;
+  const H = canvas.clientHeight;
+  const dpr = window.devicePixelRatio || 1;
+  const last = state.ersSamples[state.ersSamples.length - 1];
+  const key = [
+    state.ersDriver, state.ersSamples.length, last.t, last.x, last.z,
+    last.deploy, last.harvest, last.mode,
+    state.escala.toFixed(4), state.offsetX.toFixed(2), state.offsetY.toFixed(2),
+    b.minX.toFixed(2), b.maxX.toFixed(2), b.minZ.toFixed(2), b.maxZ.toFixed(2),
+    W, H, dpr,
+  ].join('|');
 
-  const ERS_CORES = {
-    0: '#0090d0', // None
-    1: '#ffd400', // Medium
-    2: '#ff8c00', // Hotlap
-    3: '#e10600'  // Overtake
-  };
+  if (key !== _offERSKey) {
+    _offERS.width = Math.round(W * dpr);
+    _offERS.height = Math.round(H * dpr);
+    _offERSCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    _offERSCtx.clearRect(0, 0, W, H);
+    _offERSCtx.lineWidth = 6 * Math.min(2, state.escala);
+    _offERSCtx.lineCap = 'round';
+    _offERSCtx.lineJoin = 'round';
 
-  for (let i = 0; i < state.ersSamples.length - 1; i++) {
-    const p1 = state.ersSamples[i];
-    const p2 = state.ersSamples[i + 1];
+    for (let i = 0; i < state.ersSamples.length - 1; i++) {
+      const p1 = state.ersSamples[i];
+      const p2 = state.ersSamples[i + 1];
+      if (Math.abs(p1.x - p2.x) > 500 || Math.abs(p1.z - p2.z) > 500) continue;
 
-    if (Math.abs(p1.x - p2.x) > 500 || Math.abs(p1.z - p2.z) > 500) continue;
+      const [x1, y1] = worldToScreen(p1.x, p1.z, b);
+      const [x2, y2] = worldToScreen(p2.x, p2.z, b);
 
-    const [x1, y1] = worldToScreen(p1.x, p1.z, b);
-    const [x2, y2] = worldToScreen(p2.x, p2.z, b);
+      let cor = '#0090d0';
+      if (p1.deploy) cor = '#e10600';
+      else if (p1.harvest) cor = '#00e87a';
+      else if (p1.mode === 1) cor = '#ffd400';
+      else if (p1.mode === 2) cor = '#ff8c00';
+      else if (p1.mode === 3) cor = '#e10600';
 
-    let cor = ERS_CORES[0];
-    if (p1.deploy) cor = '#e10600';
-    else if (p1.harvest) cor = '#00e87a';
-    else if (p1.mode === 1) cor = '#ffd400';
-    else if (p1.mode === 2) cor = '#ff8c00';
-    else if (p1.mode === 3) cor = '#e10600';
-
-    ctx.beginPath();
-    ctx.strokeStyle = cor;
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+      _offERSCtx.beginPath();
+      _offERSCtx.strokeStyle = cor;
+      _offERSCtx.moveTo(x1, y1);
+      _offERSCtx.lineTo(x2, y2);
+      _offERSCtx.stroke();
+    }
+    _offERSKey = key;
   }
+
+  ctx.drawImage(_offERS, 0, 0, W, H);
 }
 
 function draw() {
@@ -1319,6 +1402,7 @@ function draw() {
     const corCarro = state.modo === 'heatmap' ? corVelocidade(p.speed || 0) : teamColor(p.equipe, p.cor);
     const isSel = state.selectedDriver === p.nome;
     const isCmp = state.compareDriver  === p.nome;
+    const showStatusBadges = isSel || isCmp || state.escala >= 1.4;
 
     ctx.beginPath();
     ctx.fillStyle = 'rgba(0,0,0,.35)';
@@ -1368,7 +1452,7 @@ function draw() {
     let   cursorX = sx + r + gap;
 
     const emPit = p.is_pit === true || p.pit === true;
-    if (emPit) {
+    if (showStatusBadges && emPit) {
       const txt = 'PIT';
       ctx.font = `bold ${Math.round(9 * escala + 2)}px 'Segoe UI'`;
       const tw   = ctx.measureText(txt).width;
@@ -1391,7 +1475,7 @@ function draw() {
     const tw_wear = Array.isArray(p.tyre_wear) ? p.tyre_wear : [0,0,0,0];
     const avgWear = tw_wear.length ? tw_wear.reduce((acc, b) => acc + (Number(b) || 0), 0) / tw_wear.length : 0;
 
-    if (avgWear >= 50) {
+    if (showStatusBadges && avgWear >= 50) {
       const txt = `🛞${Math.round(avgWear)}%`;
       ctx.font = `bold ${Math.round(9 * escala + 2)}px 'Segoe UI'`;
       const tw   = ctx.measureText(txt).width;
@@ -1448,12 +1532,20 @@ function drsStateInfo(p) {
   return { txt: '⚫ —', cls: 'lose' };
 }
 
-function renderComparePanel() {
+let _lastCompareHash = '';
+let _lastCompareRenderAt = 0;
+
+function renderComparePanel(force = false) {
   const panel = document.getElementById('comparePanel');
   if (!panel) return;
   const a = state.pilotos.find(p => p.nome === state.selectedDriver);
   const b = state.pilotos.find(p => p.nome === state.compareDriver);
-  if (!a || !b) { panel.classList.remove('on'); return; }
+  if (!a || !b) {
+    panel.classList.remove('on');
+    _lastCompareHash = '';
+    _lastCompareRenderAt = 0;
+    return;
+  }
   panel.classList.add('on');
 
   const corA = teamColor(a.equipe, a.cor);
@@ -1508,7 +1600,7 @@ function renderComparePanel() {
     },
   ].filter(Boolean);
 
-  document.getElementById('cmpRows').innerHTML = rows.map(r => {
+  const rowsHtml = rows.map(r => {
     let clsA, clsB, txtA, txtB;
 
     if (r._customSides) {
@@ -1536,6 +1628,13 @@ function renderComparePanel() {
         <span class="cmp-val right ${clsB}">${txtB}</span>
       </div>`;
   }).join('');
+  const now = performance.now();
+  if (rowsHtml !== _lastCompareHash &&
+      (force || !_lastCompareHash || now - _lastCompareRenderAt >= 250)) {
+    document.getElementById('cmpRows').innerHTML = rowsHtml;
+    _lastCompareHash = rowsHtml;
+    _lastCompareRenderAt = now;
+  }
 }
 
 function renderDRSPanel() {
@@ -1747,9 +1846,15 @@ const RADIO_CADENCES = new Set(['events', 'lap_1', 'lap_2', 'lap_3', 'lap_5', 's
 function loadAudioCfg() {
   try {
     const raw = JSON.parse(localStorage.getItem(AUDIO_CFG_KEY) || '{}');
+    const discordAlwaysOn = typeof raw.discordAlwaysOn === 'boolean' ? raw.discordAlwaysOn : true;
+    const discordVoice = discordAlwaysOn
+      ? true
+      : (typeof raw.discordVoice === 'boolean' ? raw.discordVoice : true);
     return {
       volume: Number.isFinite(Number(raw.volume)) ? Math.min(1, Math.max(0, Number(raw.volume))) : 0.65,
       radioEnabled: typeof raw.radioEnabled === 'boolean' ? raw.radioEnabled : true,
+      discordAlwaysOn,
+      discordVoice,
       radioSquelch: typeof raw.radioSquelch === 'boolean' ? raw.radioSquelch : true,
       radioCadence: RADIO_CADENCES.has(raw.radioCadence) ? raw.radioCadence : 'lap_3',
       radioRate: Number.isFinite(Number(raw.radioRate)) ? Math.min(1.4, Math.max(0.8, Number(raw.radioRate))) : 1.05,
@@ -1768,7 +1873,7 @@ function loadAudioCfg() {
     };
   } catch {
     return {
-      volume: 0.65, radioEnabled: true, radioSquelch: true, radioCadence: 'lap_3',
+      volume: 0.65, radioEnabled: true, discordAlwaysOn: true, discordVoice: true, radioSquelch: true, radioCadence: 'lap_3',
       radioRate: 1.05, radioTemplate: DEFAULT_RADIO_TEMPLATE, selectedDrivers: [],
       evtFastest: true, evtTyres: true, evtBattles: true, evtRace: true,
       radioHandsFree: true, radioVoiceURI: '',
@@ -1877,11 +1982,13 @@ async function unlockRadioAudio() {
   try {
     if (!radioAudioContext) radioAudioContext = new AudioContextConstructor();
     await radioAudioContext.resume();
-    radioSoundUnlocked = true;
-    updateAudioStatusUI();
-    ['pointerdown', 'keydown', 'touchstart'].forEach(eventName =>
-      document.removeEventListener(eventName, unlockRadioAudio)
-    );
+    if (radioAudioContext.state === 'running') {
+      radioSoundUnlocked = true;
+      updateAudioStatusUI();
+      ['pointerdown', 'keydown', 'touchstart'].forEach(eventName =>
+        document.removeEventListener(eventName, unlockRadioAudio)
+      );
+    }
   } catch (error) {
     console.warn('Não foi possível habilitar o áudio do rádio:', error);
     updateAudioStatusUI();
@@ -1952,27 +2059,52 @@ function hideRadioHud(delay = 900) {
 function speakEngineerRadio(text, driver = null, force = false) {
   const message = String(text || '').trim();
   if ((!force && !audioCfg.radioEnabled) || !message) return;
+  const selectedDriver = state.selectedDriver
+    ? state.pilotos.find(pilot => pilot.nome === state.selectedDriver)
+    : null;
+  const focusDriver = selectedDriver || driver;
+  if (focusDriver?.nome) syncDriverWithDiscord(focusDriver.nome);
   if (radioQueue.some(item => item.text === message)) return;
   if (radioQueue.length >= 4) radioQueue.shift();
   radioQueue.push({ text: message, driver });
   processRadioQueue();
 }
 
-function processRadioQueue() {
+let _lastSyncedDiscordDriver = '';
+
+function syncDriverWithDiscord(driverName) {
+  const nome = String(driverName || '').trim();
+  if (!nome || nome === _lastSyncedDiscordDriver) return;
+  _lastSyncedDiscordDriver = nome;
+  fetch('/api/discord_sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ piloto_foco: nome }),
+  }).then(response => {
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  }).then(data => {
+    if (!data.ok && _lastSyncedDiscordDriver === nome) _lastSyncedDiscordDriver = '';
+  }).catch(() => {
+    if (_lastSyncedDiscordDriver === nome) _lastSyncedDiscordDriver = '';
+  });
+}
+
+async function processRadioQueue() {
   if (radioBusy || !radioQueue.length) return;
   radioBusy = true;
   stopHandsFreeMic();
   const { text, driver } = radioQueue.shift();
   showRadioHud(driver, text);
-  playRadioSquelch('open');
 
   let guard;
+  let playedLocally = false;
   const finish = () => {
     if (finish.done) return;
     finish.done = true;
     clearTimeout(guard);
     radioCurrentFinish = null;
-    playRadioSquelch('close');
+    if (playedLocally) playRadioSquelch('close');
     hideRadioHud(1100);
     radioIgnoreSpeechUntil = Date.now() + 600;
     radioBusy = false;
@@ -1987,6 +2119,31 @@ function processRadioQueue() {
   finish.done = false;
   radioCurrentFinish = finish;
 
+  if (audioCfg.discordVoice) {
+    try {
+      const response = await fetch('/api/discord_speak', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const data = await response.json();
+      if (response.ok && data.ok && data.spoken) {
+        if (!finish.done) {
+          guard = setTimeout(
+            finish,
+            Math.max(4500, (text.length * 95) / Math.max(0.8, audioCfg.radioRate))
+          );
+        }
+        return;
+      }
+    } catch (error) {
+      console.warn('Não foi possível enviar o rádio para a call do Discord:', error);
+    }
+  }
+
+  if (finish.done) return;
+  playRadioSquelch('open');
+  playedLocally = true;
   if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined' || audioCfg.volume <= 0) {
     guard = setTimeout(finish, Math.max(2400, text.length * 65));
     return;
@@ -2181,7 +2338,15 @@ const radioMemory = {
 
 function getRadioDriverMemory(name) {
   if (!radioMemory.perDriver.has(name)) {
-    radioMemory.perDriver.set(name, { wearLevel: 0, damageLevel: 0, penSeconds: 0, wasInPit: false, drsAlertAt: 0 });
+    radioMemory.perDriver.set(name, {
+      wearLevel: 0,
+      damageLevel: 0,
+      penSeconds: null,
+      penDT: null,
+      penSG: null,
+      wasInPit: false,
+      drsAlertAt: 0,
+    });
   }
   return radioMemory.perDriver.get(name);
 }
@@ -2337,10 +2502,29 @@ function updateEngineerRadio(session, pilots) {
 
     if (audioCfg.evtRace) {
       const penalty = Number(target.penalties_time) || 0;
-      if (penalty > memory.penSeconds) {
-        const added = penalty - memory.penSeconds;
+      const dt = Number(target.unserved_drive_through) || 0;
+      const sg = Number(target.unserved_stop_go) || 0;
+
+      if (memory.penSeconds === null) {
         memory.penSeconds = penalty;
-        speakEngineerRadio(`${prefix}penalidade de ${added} segundos.`, target);
+        memory.penDT = dt;
+        memory.penSG = sg;
+      } else {
+        if (penalty > memory.penSeconds) {
+          const added = Math.round((penalty - memory.penSeconds) * 10) / 10;
+          speakEngineerRadio(`${prefix}penalidade de ${added} segundos.`, target);
+        }
+        memory.penSeconds = penalty;
+
+        if (dt > memory.penDT) {
+          speakEngineerRadio(`${prefix}penalidade de Drive-Through.`, target);
+        }
+        memory.penDT = dt;
+
+        if (sg > memory.penSG) {
+          speakEngineerRadio(`${prefix}penalidade de Stop and Go.`, target);
+        }
+        memory.penSG = sg;
       }
     }
   });
@@ -2466,6 +2650,37 @@ function stopHandsFreeMic() {
   catch (error) { console.warn('Não foi possível parar a escuta do rádio:', error); }
 }
 
+function updateAlwaysListenButton() {
+  const button = document.getElementById('btnAlwaysListen');
+  const checkbox = document.getElementById('cfgRadioHandsFree');
+  const enabled = Boolean(audioCfg.radioHandsFree);
+
+  if (checkbox) checkbox.checked = enabled;
+  if (button) {
+    button.textContent = enabled ? '🎙️ Sempre: ON' : '🎙️ Sempre: OFF';
+    button.style.borderColor = enabled ? '#22c55e' : '';
+    button.style.color = enabled ? '#86efac' : '';
+    button.setAttribute('aria-pressed', String(enabled));
+  }
+}
+
+function toggleAlwaysListenOnPage(forceState = null) {
+  audioCfg.radioHandsFree = typeof forceState === 'boolean'
+    ? forceState
+    : !audioCfg.radioHandsFree;
+  speechRecError = '';
+  saveAudioCfg();
+  updateAlwaysListenButton();
+
+  if (!audioCfg.radioHandsFree) {
+    stopHandsFreeMic();
+    setMicDiagnostic('⏸️ Escuta contínua pausada (use V para falar)');
+    return;
+  }
+
+  syncHandsFreeMic();
+}
+
 function syncHandsFreeMic() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!audioCfg.radioHandsFree || !audioCfg.radioEnabled) {
@@ -2473,12 +2688,17 @@ function syncHandsFreeMic() {
     updateAudioStatusUI();
     return;
   }
+  if (!window.isSecureContext) {
+    stopHandsFreeMic();
+    speechRecError = '⚠️ Abra via localhost ou HTTPS para liberar o microfone';
+    updateAudioStatusUI();
+    return;
+  }
   if (!Recognition) {
     speechRecError = 'Microfone não suportado';
     audioCfg.radioHandsFree = false;
     saveAudioCfg();
-    const control = document.getElementById('cfgRadioHandsFree');
-    if (control) control.checked = false;
+    updateAlwaysListenButton();
     updateAudioStatusUI();
     return;
   }
@@ -2503,8 +2723,7 @@ function syncHandsFreeMic() {
         speechRecError = 'Microfone bloqueado';
         audioCfg.radioHandsFree = false;
         saveAudioCfg();
-        const control = document.getElementById('cfgRadioHandsFree');
-        if (control) control.checked = false;
+        updateAlwaysListenButton();
       }
       updateAudioStatusUI();
     };
@@ -2524,8 +2743,7 @@ function syncHandsFreeMic() {
     speechRecError = 'Microfone indisponível';
     audioCfg.radioHandsFree = false;
     saveAudioCfg();
-    const control = document.getElementById('cfgRadioHandsFree');
-    if (control) control.checked = false;
+    updateAlwaysListenButton();
     updateAudioStatusUI();
   }
 }
@@ -2540,8 +2758,12 @@ function pickRadioAudioMime() {
 
 async function startGeminiVoiceRecording(holdToTalk = false) {
   if (geminiBusy || (geminiRecorder && geminiRecorder.state === 'recording')) return;
+  if (!window.isSecureContext) {
+    setMicDiagnostic('⚠️ Abra via localhost ou HTTPS para liberar o microfone');
+    return;
+  }
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-    setMicDiagnostic('⚠️ Microfone indisponível neste navegador');
+    setMicDiagnostic('⚠️ Gravação de voz não compatível com este navegador');
     return;
   }
 
@@ -2687,6 +2909,7 @@ function initTopPopovers() {
   const voice = document.getElementById('cfgRadioVoice');
   const testRadio = document.getElementById('cfgTestRadio');
   const micTalk = document.getElementById('cfgMicTalkBtn');
+  const alwaysListen = document.getElementById('btnAlwaysListen');
 
   if (radioEnabled) {
     radioEnabled.checked = audioCfg.radioEnabled;
@@ -2705,6 +2928,58 @@ function initTopPopovers() {
       }
     });
   }
+  const discordAlwaysOn = document.getElementById('cfgDiscordAlwaysOn');
+  const discordVoice = document.getElementById('cfgDiscordVoice');
+
+  function syncDiscordAlwaysOn(enabled) {
+    fetch('/api/discord_voice_config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ always_on: Boolean(enabled) }),
+    }).then(response => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    }).then(data => {
+      if (!data.ok) throw new Error(data.erro || 'Falha ao sincronizar o estado de voz do Discord');
+      if (enabled && !data.auto_join_configured) {
+        console.warn('Configure DISCORD_AUTO_JOIN_USER_ID para limitar a autoentrada à sua conta.');
+      }
+    }).catch(error => {
+      console.warn('Não foi possível sincronizar a configuração de voz do Discord:', error);
+    });
+  }
+
+  if (discordAlwaysOn) {
+    discordAlwaysOn.checked = audioCfg.discordAlwaysOn;
+    discordAlwaysOn.addEventListener('change', () => {
+      audioCfg.discordAlwaysOn = discordAlwaysOn.checked;
+      if (audioCfg.discordAlwaysOn) {
+        audioCfg.discordVoice = true;
+        if (discordVoice) discordVoice.checked = true;
+        if (state.selectedDriver) syncDriverWithDiscord(state.selectedDriver);
+      }
+      saveAudioCfg();
+      syncDiscordAlwaysOn(audioCfg.discordAlwaysOn);
+    });
+  }
+
+  if (discordVoice) {
+    discordVoice.checked = audioCfg.discordVoice;
+    discordVoice.addEventListener('change', () => {
+      audioCfg.discordVoice = discordVoice.checked;
+      if (!audioCfg.discordVoice && audioCfg.discordAlwaysOn) {
+        audioCfg.discordAlwaysOn = false;
+        if (discordAlwaysOn) discordAlwaysOn.checked = false;
+        syncDiscordAlwaysOn(false);
+      }
+      saveAudioCfg();
+      if (audioCfg.discordVoice && state.selectedDriver) {
+        syncDriverWithDiscord(state.selectedDriver);
+      }
+    });
+  }
+  syncDiscordAlwaysOn(audioCfg.discordAlwaysOn);
+  void unlockRadioAudio();
   if (cadence) {
     cadence.value = audioCfg.radioCadence;
     cadence.addEventListener('change', () => {
@@ -2784,6 +3059,11 @@ function initTopPopovers() {
   document.getElementById('cfgRadioHandsFree')?.addEventListener('change', () => {
     speechRecError = '';
     syncHandsFreeMic();
+    updateAlwaysListenButton();
+  });
+  alwaysListen?.addEventListener('click', async () => {
+    await unlockRadioAudio();
+    toggleAlwaysListenOnPage();
   });
 
   if (voice) {
@@ -2805,13 +3085,23 @@ function initTopPopovers() {
       void startGeminiVoiceRecording();
     }
   });
+  updateAlwaysListenButton();
   syncHandsFreeMic();
+  if (audioCfg.radioHandsFree && window.isSecureContext) {
+    const bootMicOnGesture = () => {
+      if (audioCfg.radioHandsFree && !speechRecognition && !radioPttKeyDown) {
+        syncHandsFreeMic();
+      }
+    };
+    document.addEventListener('pointerdown', bootMicOnGesture, { once: true });
+  }
   updateAudioStatusUI();
 }
 
 let _lastLbHash = '';
+let _lastLbRenderAt = 0;
 
-function renderLeaderboard(pilotos, sessao) {
+function renderLeaderboard(pilotos, sessao, force = false) {
   const body = document.getElementById('lbBody');
   const lapEl = document.getElementById('lbLap');
   const total = sessao.total_voltas || 0;
@@ -2820,17 +3110,26 @@ function renderLeaderboard(pilotos, sessao) {
   if (lapEl.textContent !== lapTxt) lapEl.textContent = lapTxt;
 
   if (!pilotos.length) {
+    _lastLbHash = '';
+    _lastLbRenderAt = 0;
     _setHTML('lbBody', `<div style="text-align:center;padding:30px 10px;color:#666;font-size:11px">Aguardando sessão...</div>`);
     return;
   }
   const ordered = [...pilotos].sort((a, b) => (a.posicao ?? 999) - (b.posicao ?? 999));
+  const rounded = value => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.round(number * 1000) / 1000 : '';
+  };
 
-  const hash = state.lbMode + '|' + ordered.map(p =>
-    `${p.nome}:${p.posicao}:${p.current_lap}:${p.gap}:${p.interval}:${p.last_lap}:${p.best_lap}:${p.is_pit}:${p.tyre}:${p.tyre_age}:${(p.tyre_wear||[]).map(x=>Math.round(x||0)).join(',')}:${p.penalties_time}:${p.total_warnings}:${p.unserved_drive_through}:${p.unserved_stop_go}`
+  const hash = `${state.lbMode}|${state.selectedDriver}|${state.compareDriver}|` + ordered.map(p =>
+    `${p.nome}:${p.posicao}:${p.current_lap}:${rounded(p.gap)}:${rounded(p.interval)}:${p.last_lap}:${p.best_lap}:${p.is_pit}:${p.tyre}:${p.tyre_age}:${(p.tyre_wear||[]).map(x=>Math.round(x||0)).join(',')}:${p.penalties_time}:${p.total_warnings}:${p.unserved_drive_through}:${p.unserved_stop_go}`
   ).join(';');
 
   if (hash === _lastLbHash) return;
+  const now = performance.now();
+  if (!force && _lastLbHash && now - _lastLbRenderAt < 250) return;
   _lastLbHash = hash;
+  _lastLbRenderAt = now;
 
   function renderValor(p, idx) {
     switch (state.lbMode) {
@@ -2841,17 +3140,24 @@ function renderLeaderboard(pilotos, sessao) {
                          const v = p.interval;
                          return { txt: v != null ? '+' + fmtTempo(v) : '—', cls: v == null ? 'dim' : '' }; }
       case 'pen': {
-        if (p.penalties_time > 0) {
-          return { txt: `+${p.penalties_time}s`, cls: 'red' };
+        const time = Number(p.penalties_time) || 0;
+        const dt = Number(p.unserved_drive_through) || 0;
+        const sg = Number(p.unserved_stop_go) || 0;
+        const warn = Number(p.total_warnings) || 0;
+
+        const graves = [];
+        if (sg > 0) graves.push(sg > 1 ? `${sg} SG` : 'SG');
+        if (dt > 0) graves.push(dt > 1 ? `${dt} DT` : 'DT');
+        if (time > 0) {
+          const secs = Number.isInteger(time) ? time : Number(time.toFixed(1));
+          graves.push(`+${secs}s`);
         }
-        if (p.unserved_drive_through > 0) {
-          return { txt: 'DT', cls: 'red' };
+
+        if (graves.length) {
+          return { txt: graves.join(' · '), cls: 'red' };
         }
-        if (p.unserved_stop_go > 0) {
-          return { txt: 'SG', cls: 'red' };
-        }
-        if (p.total_warnings > 0) {
-          return { txt: `${p.total_warnings} AV`, cls: 'yellow' };
+        if (warn > 0) {
+          return { txt: `${warn} AV`, cls: 'yellow' };
         }
         return { txt: '—', cls: 'dim' };
       }
@@ -3039,8 +3345,9 @@ function handleDriverClick(nome) {
   if (!sel) {
     state.selectedDriver = nome;
     state.compareDriver  = null;
-    renderLeaderboard(state.pilotos, state.sessao);
-    renderComparePanel();
+    syncDriverWithDiscord(nome);
+    renderLeaderboard(state.pilotos, state.sessao, true);
+    renderComparePanel(true);
     renderDRSPanel();
     renderTemposPanel();
     return;
@@ -3050,10 +3357,10 @@ function handleDriverClick(nome) {
       state.selectedDriver = null;
       state.compareDriver  = null;
       state.deltaTrend = { lastLapRef: 0, prevDelta: null, currentDelta: null };
-      renderComparePanel();
+      renderComparePanel(true);
       renderDRSPanel();
       renderTemposPanel();
-      renderLeaderboard(state.pilotos, state.sessao);
+      renderLeaderboard(state.pilotos, state.sessao, true);
     } else {
       openModal(nome);
     }
@@ -3065,32 +3372,37 @@ function handleDriverClick(nome) {
   } else if (nome === cmp) {
     state.selectedDriver = cmp;
     state.compareDriver  = sel;
+    syncDriverWithDiscord(cmp);
     state.deltaTrend = { lastLapRef: 0, prevDelta: null, currentDelta: null };
   } else {
     state.compareDriver = nome;
     state.deltaTrend = { lastLapRef: 0, prevDelta: null, currentDelta: null };
   }
-  renderComparePanel();
+  renderComparePanel(true);
   renderDRSPanel();
   renderTemposPanel();
-  renderLeaderboard(state.pilotos, state.sessao);
+  renderLeaderboard(state.pilotos, state.sessao, true);
 }
 
 function openModal(nome) {
   state.selectedDriver = nome;
+  syncDriverWithDiscord(nome);
   state.activeTab = state.activeTab || 'tyres';
   const p = state.pilotos.find(x => x.nome === nome);
   if (!p) return;
   const modal = document.getElementById('modalContent');
+  const activeContent = renderActiveTab(p);
   modal.innerHTML = `
     ${renderModalHeader(p)}
     <div class="body">
       ${renderModalSidebar()}
-      <div class="f1-content" id="f1Content">${renderActiveTab(p)}</div>
+      <div class="f1-content" id="f1Content">${activeContent}</div>
     </div>`;
+  _lastModalHtml = activeContent;
+  _lastModalRenderAt = performance.now();
   document.getElementById('modalBg').classList.add('on');
-  renderLeaderboard(state.pilotos, state.sessao);
-  renderComparePanel();
+  renderLeaderboard(state.pilotos, state.sessao, true);
+  renderComparePanel(true);
   renderDRSPanel();
   renderTemposPanel();
   renderPitWindow(state.sessao, state.pilotos);
@@ -3132,7 +3444,7 @@ function switchTab(tab) {
     const ids = ['tyres', 'powertrain', 'aero'];
     btn.classList.toggle('on', ids[i] === tab);
   });
-  document.getElementById('f1Content').innerHTML = renderActiveTab(p);
+  updateModalContent(p, true, false);
 }
 function renderActiveTab(p) {
   switch (state.activeTab) {
@@ -3140,6 +3452,24 @@ function renderActiveTab(p) {
     case 'aero':       return renderAero(p);
     case 'tyres': default: return renderTyres(p);
   }
+}
+
+let _lastModalHtml = '';
+let _lastModalRenderAt = 0;
+
+function updateModalContent(p, force = false, preserveScroll = true) {
+  const content = document.getElementById('f1Content');
+  if (!content) return;
+  const html = renderActiveTab(p);
+  if (html === _lastModalHtml) return;
+
+  const now = performance.now();
+  if (!force && now - _lastModalRenderAt < 250) return;
+  const scrollTop = content.scrollTop;
+  content.innerHTML = html;
+  if (preserveScroll) content.scrollTop = scrollTop;
+  _lastModalHtml = html;
+  _lastModalRenderAt = now;
 }
 
 function renderTyres(p) {
@@ -3240,10 +3570,11 @@ function closeModal(ev) {
   state.selectedDriver = null;
   state.compareDriver  = null;
   state.deltaTrend = { lastLapRef: 0, prevDelta: null, currentDelta: null };
+  _lastModalHtml = '';
   document.getElementById('modalBg').classList.remove('on');
-  renderLeaderboard(state.pilotos, state.sessao);
+  renderLeaderboard(state.pilotos, state.sessao, true);
   renderPitWindow(state.sessao, state.pilotos);
-  renderComparePanel();
+  renderComparePanel(true);
   renderDRSPanel();
   renderTemposPanel();
 }
@@ -3345,7 +3676,7 @@ document.querySelectorAll('#lbMode button').forEach(btn => {
     document.querySelectorAll('#lbMode button').forEach(b => b.classList.remove('on'));
     btn.classList.add('on');
     state.lbMode = btn.dataset.mode;
-    renderLeaderboard(state.pilotos, state.sessao);
+    renderLeaderboard(state.pilotos, state.sessao, true);
   };
 });
 
@@ -3382,6 +3713,8 @@ document.getElementById('selModo').onchange = e => {
 document.getElementById('btnReset').onclick  = resetZoom;
 
 document.getElementById('btnLimpar').onclick = () => {
+  _trackLoadSeq++;
+  state.loadingTrack = false;
   clearTimeout(_saveTimer);
   _saveAgendado = false;
   _ultimoTrack = null;
@@ -3406,6 +3739,12 @@ document.getElementById('btnLimpar').onclick = () => {
 
 document.getElementById('btnGravar').onclick = () => {
   state.recording = true;
+  state.voltaCompleta = false;
+  _voltaInicioPonto = null;
+  _saiuDoInicio = false;
+  _ultimaPosicaoVolta = null;
+  _pontosVolta = 0;
+  _distanciaVolta = 0;
   document.getElementById('btnLimpar').style.display = '';
   document.getElementById('btnGravar').style.display = 'none';
 };
@@ -3556,8 +3895,16 @@ function renderPitWindow(sessao, pilotos) {
 
 let pontosDesdeSave = 0;
 
+function markTrailComplete() {
+  state.voltaCompleta = true;
+  state.recording = false;
+  pontosDesdeSave = 0;
+  document.getElementById('btnLimpar').style.display = '';
+  document.getElementById('btnGravar').style.display = '';
+}
+
 const DRAG_PANELS = [
-  { id:'toast',        key:'f1_drag_toast',    ox:336, oy:58  },
+  { id:'toast',        key:'f1_drag_toast',    ox:336, oy:118 },
   { id:'teamRadioHud', key:'f1_drag_radio',    ox:620, oy:112 },
   { id:'pitWindow',    key:'f1_drag_pit',      ox:196, oy:200 },
   { id:'comparePanel', key:'f1_drag_compare',  ox:254, oy:360 },
@@ -3647,7 +3994,10 @@ function _makeDraggable(el, key) {
     if (_isInteractive(ev.target)) return;
     try { localStorage.removeItem(key); } catch {}
     const p = DRAG_PANELS.find(x => x.id === el.id);
-    if (p) _applyDefaultPos(el, p);
+    if (p) {
+      _applyDefaultPos(el, p);
+      _layoutDefaultPanels(true);
+    }
   });
 }
 
@@ -3672,6 +4022,74 @@ function initDragPanels() {
     }
 
     _makeDraggable(el, p.key);
+    _panelLayoutObserver?.observe(el);
+  });
+  [
+    document.querySelector('.bar'),
+  ].forEach(element => {
+    if (element) _panelLayoutObserver?.observe(element);
+  });
+}
+
+let _defaultPanelLayoutKey = '';
+const _panelLayoutObserver = typeof ResizeObserver === 'undefined'
+  ? null
+  : new ResizeObserver(() => _layoutDefaultPanels(true));
+
+function _layoutDefaultPanels(force = false) {
+  const stack = DRAG_PANELS.filter(panel => panel.id !== 'teamRadioHud');
+  const visible = stack
+    .map(panel => ({
+      panel,
+      element: document.getElementById(panel.id),
+      saved: _loadDragPos(panel.key),
+    }))
+    .filter(item => item.element && item.element.classList.contains('on'));
+  const barBottom = document.querySelector('.bar')?.getBoundingClientRect().bottom || 104;
+  const layoutKey = [
+    window.innerWidth,
+    window.innerHeight,
+    barBottom,
+    visible.map(({ panel, element, saved }) =>
+      `${panel.id}:${saved ? `${saved.x},${saved.y}` : 'auto'}:` +
+      `${_activeDrag?.el === element ? `${element.style.left},${element.style.top}` : ''}`
+    ).join(','),
+  ].join('|');
+  if (!force && layoutKey === _defaultPanelLayoutKey) return;
+  _defaultPanelLayoutKey = layoutKey;
+  if (!visible.length) return;
+
+  const gap = 8;
+  const fixedRects = visible
+    .filter(({ element, saved }) => saved || _activeDrag?.el === element)
+    .map(({ element }) => element.getBoundingClientRect());
+  const movable = visible.filter(({ element, saved }) =>
+    !saved && _activeDrag?.el !== element
+  );
+  let y = Math.max(50, barBottom + gap);
+
+  movable.forEach(({ element, panel }) => {
+    const rect = element.getBoundingClientRect();
+    const width = rect.width || 220;
+    const height = rect.height || (panel.id === 'toast' ? 160 : 120);
+    const x = Math.max(6, window.innerWidth - width - 16);
+    let obstacle;
+    do {
+      obstacle = fixedRects.find(fixed =>
+        x < fixed.right + gap && x + width > fixed.left - gap &&
+        y < fixed.bottom + gap && y + height > fixed.top - gap
+      );
+      if (obstacle) y = obstacle.bottom + gap;
+    } while (obstacle);
+
+    if (element.style.left !== `${x}px`) {
+      element.style.setProperty('left', `${x}px`, 'important');
+    }
+    if (element.style.top !== `${y}px`) {
+      element.style.setProperty('top', `${y}px`, 'important');
+    }
+    fixedRects.push({ left: x, right: x + width, top: y, bottom: y + height });
+    y += height + gap;
   });
 }
 
@@ -3681,6 +4099,7 @@ function resetDragPanels() {
     const el = document.getElementById(p.id);
     if (el) _applyDefaultPos(el, p);
   });
+  _layoutDefaultPanels(true);
 }
 
 window.addEventListener('resize', () => {
@@ -3692,6 +4111,7 @@ window.addEventListener('resize', () => {
     el.style.setProperty('left', c.x + 'px', 'important');
     el.style.setProperty('top',  c.y + 'px', 'important');
   });
+  _layoutDefaultPanels();
 });
 
 initDragPanels();
@@ -3708,18 +4128,20 @@ async function tick() {
     const novaKey = normalizeTrackKey(data.track);
     if (novaKey && novaKey !== state.pistaKey) {
       _resetInterpolacao();
-      if (state.pistaKey && state.tracado.length) {
+      if (state.pistaKey && state.tracado.length && !state.loadingTrack) {
         ls_save(state.pistaKey, state.tracado);
         forcarSaveImediato();
       }
 
+      const loadSeq = ++_trackLoadSeq;
       state.pistaKey      = novaKey;
       state.pista         = data.track;
       state.tracado       = [];
       state.tracadoRevision++;
       state.tracadoDirty  = false;
       state.ultimoLid     = null;
-      state.recording     = true;
+      state.loadingTrack  = true;
+      state.recording     = false;
       state.voltaCompleta = false;
       _voltaInicioPonto   = null;
       _saiuDoInicio       = false;
@@ -3735,17 +4157,27 @@ async function tick() {
       document.getElementById('pistaNome').style.background = '';
       document.getElementById('pistaNome').textContent = (data.track || '—').toUpperCase();
 
-      const revisionAtLoad = state.tracadoRevision;
       ls_load(novaKey).then(segs => {
-        if (state.pistaKey !== novaKey || !state.recording) return;
-        const liveSegments = state.tracado;
-        const hasLiveSamples = state.tracadoRevision !== revisionAtLoad;
-        state.tracado = hasLiveSamples ? [...segs, ...liveSegments] : segs;
+        if (state.pistaKey !== novaKey || loadSeq !== _trackLoadSeq) return;
+        state.loadingTrack = false;
+        state.tracado = segs;
         state.tracadoRevision++;
-        state.tracadoDirty = hasLiveSamples;
-        if (hasLiveSamples) ls_save(novaKey, state.tracado);
+        state.tracadoDirty = false;
         _invalidarCacheTrail();
-        console.log(`📥 ${novaKey}: ${segs.length} seg carregados`);
+
+        if (isTrackComplete(segs)) {
+          markTrailComplete();
+          console.log(`📥 ${novaKey}: traçado completo (${countTrailPoints(segs)} pts, ${Math.round(trailDistance(segs))} m)`);
+        } else {
+          state.recording = true;
+          state.voltaCompleta = false;
+          console.log(`📥 ${novaKey}: traçado parcial (${countTrailPoints(segs)} pts, ${Math.round(trailDistance(segs))} m) — continuando gravação`);
+        }
+      }).catch(error => {
+        if (state.pistaKey !== novaKey || loadSeq !== _trackLoadSeq) return;
+        state.loadingTrack = false;
+        state.recording = true;
+        console.error(`Falha ao carregar traçado ${novaKey}:`, error);
       });
     }
 
@@ -3763,13 +4195,12 @@ async function tick() {
     renderLeaderboard(state.pilotos, state.sessao);
     renderToast(state.pilotos);
     updateEngineerRadio(state.sessao, state.pilotos);
+    _layoutDefaultPanels();
 
     if (state.selectedDriver) {
       const ainda = state.pilotos.find(x => x.nome === state.selectedDriver);
-      if (ainda) {
-        const c = document.getElementById('f1Content');
-        if (c) c.innerHTML = renderActiveTab(ainda);
-      } else closeModal();
+      if (ainda) updateModalContent(ainda);
+      else closeModal();
     }
 
     // NOVO: Fetch ERS ao vivo se estiver no modo ERS
@@ -3777,20 +4208,36 @@ async function tick() {
       if (state.ersDriver !== state.selectedDriver) {
         state.ersDriver = state.selectedDriver;
         state.ersSamples = [];
+        _offERSKey = '';
       }
       if (Date.now() - state.ersLastFetch > 1000) {
         state.ersLastFetch = Date.now();
         const driver = state.selectedDriver;
         const lastSample = state.ersSamples[state.ersSamples.length - 1];
-        const since = lastSample ? `?since=${encodeURIComponent(lastSample.t)}` : '';
+        const lastSampleTime = lastSample ? ersSampleTimestamp(lastSample) : null;
+        const since = lastSampleTime === null
+          ? ''
+          : `?since=${encodeURIComponent(lastSampleTime)}`;
         fetch(`/api/ers_live/${encodeURIComponent(driver)}${since}`, { cache: 'no-store' })
           .then(res => res.json())
           .then(json => {
             if (state.modo !== 'ers' || state.selectedDriver !== driver) return;
-            if (json && Array.isArray(json.samples)) {
-              state.ersSamples = lastSample
-                ? [...state.ersSamples, ...json.samples].slice(-ERS_LIVE_MAX_SAMPLES)
-                : json.samples.slice(-ERS_LIVE_MAX_SAMPLES);
+            if (json && Array.isArray(json.samples) && json.samples.length) {
+              const knownSamples = new Set(state.ersSamples.map(ersSampleKey));
+              const newSamples = json.samples.filter(sample => {
+                const timestamp = ersSampleTimestamp(sample);
+                if (lastSampleTime !== null && timestamp !== null &&
+                    timestamp <= lastSampleTime) return false;
+                const key = ersSampleKey(sample);
+                if (knownSamples.has(key)) return false;
+                knownSamples.add(key);
+                return true;
+              });
+              if (newSamples.length) {
+                state.ersSamples = [...state.ersSamples, ...newSamples]
+                  .slice(-ERS_LIVE_MAX_SAMPLES);
+                _offERSKey = '';
+              }
             }
           })
           .catch(() => {});
@@ -3798,17 +4245,15 @@ async function tick() {
     } else {
       state.ersSamples = [];
       state.ersDriver = null;
+      _offERSKey = '';
     }
 
     /* Trail do líder — só grava se state.recording === true */
     const lider = state.pilotos.find(p => p.posicao === 1 && !p.is_pit && p.has_pos);
-    if (lider && state.recording) {
+    if (lider && state.recording && !state.loadingTrack) {
       const pos = _getPos(lider) || { x: lider.x, z: lider.z };
-      const antes = state.tracado.reduce((a, s) => a + s.length, 0);
-      push_ponto(pos.x, pos.z, lider.speed || 0);
-      const depois = state.tracado.reduce((a, s) => a + s.length, 0);
-      if (depois > antes) {
-        pontosDesdeSave += (depois - antes);
+      if (push_ponto(pos.x, pos.z, lider.speed || 0)) {
+        pontosDesdeSave++;
         if (pontosDesdeSave >= 20) {
           ls_save(state.pistaKey, state.tracado);
           pontosDesdeSave = 0;
@@ -3817,7 +4262,7 @@ async function tick() {
 
       if (_detectarVoltaCompleta(pos.x, pos.z)) {
         console.log('🏁 Volta completa detectada — salvando traçado');
-        state.voltaCompleta = true;
+        markTrailComplete();
         ls_save(state.pistaKey, state.tracado);
         forcarSaveImediato();
         _mostrarToastVoltaCompleta();

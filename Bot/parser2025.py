@@ -1147,7 +1147,7 @@ def atualizar_CarSetupData(pacote_setup):
     from Bot.Session import SESSION
 
     session_type = getattr(SESSION, "m_session_type", 0)
-    em_corrida = session_type in (10, 11)
+    em_corrida = session_type in (10, 11, 12, 15, 16, 17)
     player_idx = getattr(pacote_setup.m_header, "m_player_car_index", 255)
 
     for idx, setup in enumerate(pacote_setup.m_car_setups):
@@ -1222,17 +1222,38 @@ def atualizar_final_classification(pacote_final):
 def atualizar_lapdata(pacote_lap):
     print("Atualizando lapdata")
     from Bot.jogadores import JOGADORES
+    from Bot.Session import SESSION
+
+    session_type = int(getattr(SESSION, "m_session_type", 0) or 0)
+    em_corrida = session_type in (0, 10, 11, 12, 15, 16, 17)
+
     for idx, lap in enumerate(pacote_lap.m_lap_data):
+        if idx >= len(JOGADORES):
+            continue
+
         piloto = JOGADORES[idx]
+        result_status = int(getattr(lap, "m_result_status", 0) or 0)
+        car_pos = int(getattr(lap, "m_car_position", 0) or 0)
+        lap_num = int(getattr(lap, "m_current_lap_num", 0) or 0)
+
         piloto.lastLapTime = lap.m_last_lap_time_in_ms / 1000
         piloto.currentLapTime = lap.m_current_lap_time_in_ms / 1000
-        piloto.position = lap.m_car_position
-        piloto.current_lap_num = getattr(lap, 'm_current_lap_num', 0)
+        piloto.position = car_pos
+        piloto.current_lap_num = lap_num
 
-        
-        grid = getattr(lap, 'm_grid_position', 0)
-        if grid and grid > 0 and not getattr(piloto, 'grid_position', 0):
-            piloto.grid_position = int(grid)
+        grid = int(getattr(lap, "m_grid_position", 0) or 0)
+        if not em_corrida:
+            piloto.grid_position = 0
+        elif result_status in (2, 3):
+            if grid > 0:
+                piloto.grid_position = grid
+            elif (
+                not getattr(piloto, "grid_position", 0)
+                and lap_num <= 1
+                and lap.m_pit_status == 0
+                and car_pos > 0
+            ):
+                piloto.grid_position = car_pos
 
         delta_ms = getattr(lap, "m_deltaToRaceLeaderMSPart", 65535)
         delta_min = getattr(lap, "m_deltaToRaceLeaderMinutesPart", 0)

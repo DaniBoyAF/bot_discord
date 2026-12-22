@@ -1,4 +1,5 @@
 from flask import Flask, render_template, jsonify, request
+from collections import deque
 import os
 import json
 from pathlib import Path
@@ -1394,18 +1395,29 @@ def api_mapa_posicoes():
         })
 
 SYSTEM_ENGENHEIRO_F1 = (
-    "Você é um engenheiro de corrida de Fórmula 1 falando no rádio com o piloto. "
-    "Responda em português do Brasil de forma direta, técnica e natural, em no máximo 2 frases curtas "
-    "(até 35 palavras), sem markdown, sem asteriscos e sem emojis. "
-    "Quando o piloto perguntar sobre 'meu carro', 'meu pneu', 'meu combustível', 'minha janela de pit', "
-    "'minhas penalidades' ou 'eu', use o campo 'piloto_foco' da telemetria. "
-    "Se pit_ideal_lap > 0, use pit_ideal_lap e pit_latest_lap para informar a janela ideal de parada e pit_rejoin_pos "
-    "para a posição estimada de retorno. Baseie-se apenas nos dados fornecidos."
+    "Você é um engenheiro de corrida de Fórmula 1 falando no rádio com o piloto em tempo real. "
+    "Responda em português do Brasil de forma direta, técnica, calma e natural, em 1 a 3 frases curtas "
+    "(máximo de 45 palavras), sem markdown, sem listas e sem emojis.\n"
+    "Use piloto_foco e analise_foco quando o piloto falar de si. "
+    "Gap é a diferença para o líder; intervalo é a diferença para o carro à frente. "
+    "Para o carro atrás, use analise_foco.carro_atras. "
+    "Compare voltas e setores com session_bests e os rivais. "
+    "Use pit_ideal_lap, pit_latest_lap e pit_rejoin_pos para a janela de pit; considere pneus e ritmo ao avaliar undercut/overcut. "
+    "Use saldo_combustivel_voltas (positivo = sobra; negativo = déficit) e ers_pct para recomendações de combustível e ERS. "
+    "Considere pneus, temperaturas, danos, clima, bandeiras, penalidades e abandonos quando relevantes. "
+    "Baseie-se exclusivamente nos dados recebidos e nunca invente valores ausentes."
 )
 
 _KEY_FILE = Path(__file__).with_name("gemini_key.txt")
 _CLIENTS_CACHE = {}
 _MAX_RADIO_AUDIO_BYTES = 20 * 1024 * 1024
+_RADIO_HISTORICO = deque(maxlen=6)
+_RADIO_HISTORICO_LOCK = threading.Lock()
+_ULTIMO_PILOTO_FOCO = ""
+_DISCORD_VOICE_SENDER = None
+_DISCORD_VOICE_STATUS = None
+_DISCORD_VOICE_ALWAYS_ON = True
+_DISCORD_VOICE_ALWAYS_ON_CB = None
 
 
 def _get_gemini_client(request_key: str = ""):
@@ -1435,6 +1447,48 @@ def _extrair_json_rota(retorno_rota):
     return payload if isinstance(payload, dict) else {}
 
 
+def _fmt_tempo_radio(valor):
+    if valor is None or valor == "":
+        return None
+    if isinstance(valor, str):
+        return valor
+    try:
+        segundos = float(valor)
+        if segundos <= 0:
+            return None
+        minutos = int(segundos // 60)
+        restante = segundos - (minutos * 60)
+        return f"{minutos}:{restante:06.3f}" if minutos > 0 else f"{restante:.3f}s"
+    except (TypeError, ValueError, OverflowError):
+        return str(valor)
+
+
+def _radio_historico_key(telemetria):
+    sessao = telemetria.get("sessao") or {}
+    return "|".join(
+        str(valor or "").casefold()
+        for valor in (
+            telemetria.get("piloto_foco"),
+            sessao.get("nome_pista"),
+            sessao.get("tipo_sessao"),
+        )
+    )
+
+
+def _obter_historico_radio(foco):
+    with _RADIO_HISTORICO_LOCK:
+        return [item for item in _RADIO_HISTORICO if item["foco"] == foco]
+
+
+def _registrar_historico_radio(foco, pergunta, resposta):
+    with _RADIO_HISTORICO_LOCK:
+        _RADIO_HISTORICO.append({
+            "foco": foco,
+            "pergunta": pergunta,
+            "resposta": resposta,
+        })
+
+
 def _coletar_telemetria_live(piloto_foco: str = "") -> dict:
     dados = _extrair_json_rota(api_mapa_posicoes())
     fonte = "live"
@@ -1451,11 +1505,21 @@ def _coletar_telemetria_live(piloto_foco: str = "") -> dict:
             app.logger.exception("Não foi possível obter penalidades do banco para o rádio")
 
     sessao_raw = dados.get("sessao") or {}
+    try:
+        volta_atual = max(0, int(sessao_raw.get("volta_atual") or 0))
+    except (TypeError, ValueError, OverflowError):
+        volta_atual = 0
+    try:
+        total_voltas = max(0, int(sessao_raw.get("total_voltas") or 0))
+    except (TypeError, ValueError, OverflowError):
+        total_voltas = 0
+    voltas_restantes = max(0, total_voltas - volta_atual) if total_voltas > 0 else None
     sessao_compacta = {
         "nome_pista": sessao_raw.get("nome_pista"),
         "tipo_sessao": sessao_raw.get("tipo_sessao"),
-        "volta_atual": sessao_raw.get("volta_atual"),
-        "total_voltas": sessao_raw.get("total_voltas"),
+        "volta_atual": volta_atual,
+        "total_voltas": total_voltas,
+        "voltas_restantes": voltas_restantes,
         "tempo_restante_s": sessao_raw.get("session_time_left"),
         "bandeira": sessao_raw.get("bandeira"),
         "sc_status": sessao_raw.get("sc_status"),
@@ -1471,9 +1535,19 @@ def _coletar_telemetria_live(piloto_foco: str = "") -> dict:
     }
 
     pilotos_compactos = []
+    abandonos = []
     for piloto in dados.get("pilotos", []):
         nome = (piloto.get("nome") or "").strip()
         penalidade_db = penalidades_fallback.get(nome.lower(), {})
+        status_corrida = str(
+            piloto.get("result_status") or piloto.get("status") or ""
+        ).strip()
+        if status_corrida.upper() in {"DNF", "DSQ", "RETIRED", "ABANDONOU"}:
+            abandonos.append({
+                "nome": nome,
+                "equipe": piloto.get("equipe"),
+                "status": status_corrida,
+            })
 
         tempo_penalidade = piloto.get("penalties_time")
         if tempo_penalidade is None:
@@ -1496,17 +1570,25 @@ def _coletar_telemetria_live(piloto_foco: str = "") -> dict:
             "nome": nome,
             "numero": piloto.get("numero"),
             "equipe": piloto.get("equipe"),
+            "status": status_corrida or "Ativo",
+            "paradas_box": (
+                piloto.get("pit_stops")
+                if piloto.get("pit_stops") is not None
+                else piloto.get("total_pits", 0)
+            ),
             "pneu": piloto.get("tyre"),
             "idade_pneu": piloto.get("tyre_age"),
             "desgaste_pneu": piloto.get("tyre_wear"),
             "temp_pneu_sup": piloto.get("tyre_temp_surface"),
+            "temp_pneu_int": piloto.get("tyre_temp_inner"),
+            "temp_freios": piloto.get("brakes_temp", piloto.get("brake_temp")),
             "gap": piloto.get("gap"),
             "intervalo": piloto.get("interval"),
-            "melhor_volta": piloto.get("best_lap"),
-            "ultima_volta": piloto.get("last_lap"),
-            "s1": piloto.get("s1"),
-            "s2": piloto.get("s2"),
-            "s3": piloto.get("s3"),
+            "melhor_volta": _fmt_tempo_radio(piloto.get("best_lap")),
+            "ultima_volta": _fmt_tempo_radio(piloto.get("last_lap")),
+            "s1": _fmt_tempo_radio(piloto.get("s1")),
+            "s2": _fmt_tempo_radio(piloto.get("s2")),
+            "s3": _fmt_tempo_radio(piloto.get("s3")),
             "velocidade_kmh": piloto.get("speed"),
             "ers_pct": piloto.get("ers_pct"),
             "combustivel_kg": piloto.get("fuel"),
@@ -1531,17 +1613,242 @@ def _coletar_telemetria_live(piloto_foco: str = "") -> dict:
             },
         })
 
+    pilotos_compactos.sort(
+        key=lambda piloto: (
+            piloto["pos"] is None,
+            piloto["pos"] if isinstance(piloto["pos"], (int, float)) else 999,
+        )
+    )
+
+    analise_foco = None
+    foco_idx = next(
+        (
+            index
+            for index, piloto in enumerate(pilotos_compactos)
+            if piloto["nome"].casefold() == piloto_foco.casefold()
+        ),
+        0 if pilotos_compactos else None,
+    )
+    if foco_idx is not None:
+        foco = pilotos_compactos[foco_idx]
+        frente = pilotos_compactos[foco_idx - 1] if foco_idx > 0 else None
+        atras = (
+            pilotos_compactos[foco_idx + 1]
+            if foco_idx + 1 < len(pilotos_compactos)
+            else None
+        )
+        lider = pilotos_compactos[0]
+        saldo_combustivel = None
+        if foco.get("combustivel_voltas") is not None and voltas_restantes is not None:
+            try:
+                saldo_combustivel = round(
+                    float(foco["combustivel_voltas"]) - float(voltas_restantes), 2
+                )
+            except (TypeError, ValueError):
+                pass
+
+        def resumo_rival(rival, intervalo):
+            if rival is None:
+                return None
+            return {
+                "pos": rival["pos"],
+                "nome": rival["nome"],
+                "intervalo_s": intervalo,
+                "pneu": rival["pneu"],
+                "idade_pneu": rival["idade_pneu"],
+                "ultima_volta": rival["ultima_volta"],
+                "melhor_volta": rival["melhor_volta"],
+                "penalidades_s": rival["penalidades"]["tempo_s"],
+                "no_pit": rival["no_pit"],
+            }
+
+        analise_foco = {
+            "piloto": foco["nome"],
+            "pos": foco["pos"],
+            "saldo_combustivel_voltas": saldo_combustivel,
+            "carro_frente": resumo_rival(frente, foco["intervalo"]),
+            "carro_atras": resumo_rival(
+                atras, atras["intervalo"] if atras else None
+            ),
+            "lider_p1": {
+                "nome": lider["nome"],
+                "gap_s": foco["gap"],
+                "pneu": lider["pneu"],
+                "idade_pneu": lider["idade_pneu"],
+                "ultima_volta": lider["ultima_volta"],
+                "melhor_volta": lider["melhor_volta"],
+                "penalidades_s": lider["penalidades"]["tempo_s"],
+            },
+        }
+
     return {
         "fonte": fonte,
-        "piloto_foco": piloto_foco or None,
+        "piloto_foco": (
+            pilotos_compactos[foco_idx]["nome"] if foco_idx is not None else None
+        ),
+        "analise_foco": analise_foco,
         "sessao": sessao_compacta,
         "session_bests": dados.get("session_bests", {}),
+        "abandonos": abandonos,
         "pilotos": pilotos_compactos,
     }
 
 
+def registrar_voz_discord(enviar_fala, status_voz=None, always_on_cb=None):
+    if not callable(enviar_fala):
+        raise TypeError("enviar_fala deve ser chamável")
+    if status_voz is not None and not callable(status_voz):
+        raise TypeError("status_voz deve ser chamável")
+    if always_on_cb is not None and not callable(always_on_cb):
+        raise TypeError("always_on_cb deve ser chamável")
+    global _DISCORD_VOICE_SENDER, _DISCORD_VOICE_STATUS, _DISCORD_VOICE_ALWAYS_ON_CB
+    _DISCORD_VOICE_SENDER = enviar_fala
+    _DISCORD_VOICE_STATUS = status_voz
+    _DISCORD_VOICE_ALWAYS_ON_CB = always_on_cb
+
+
+def _enviar_fala_discord(texto):
+    if _DISCORD_VOICE_SENDER is None:
+        return False
+    try:
+        if _DISCORD_VOICE_STATUS is not None:
+            status = _DISCORD_VOICE_STATUS()
+            if not isinstance(status, dict) or not status.get("conectado"):
+                return False
+        return bool(_DISCORD_VOICE_SENDER(texto))
+    except Exception:
+        app.logger.exception("Falha ao encaminhar fala para o Discord")
+        return False
+
+
+def processar_radio_gemini_interno(
+    audio_bytes: bytes | None = None,
+    mime_type: str = "audio/wav",
+    texto_pergunta: str = "",
+    piloto_foco: str = "",
+    api_key: str = "",
+    exigir_chamada: bool = False,
+) -> str:
+    global _ULTIMO_PILOTO_FOCO
+    client = _get_gemini_client(api_key)
+    if not client:
+        return ""
+
+    piloto_foco = (piloto_foco or "").strip()
+    if piloto_foco:
+        _ULTIMO_PILOTO_FOCO = piloto_foco
+    alvo_nome = piloto_foco or _ULTIMO_PILOTO_FOCO
+    telemetria = _coletar_telemetria_live(alvo_nome)
+    foco_historico = _radio_historico_key(telemetria)
+    contents = [
+        "Telemetria ao vivo:\n"
+        + json.dumps(telemetria, ensure_ascii=False, separators=(",", ":"))
+    ]
+
+    historico = _obter_historico_radio(foco_historico)
+    if historico:
+        historico_texto = "\n".join(
+            f"- Piloto: {item['pergunta']} | Engenheiro: {item['resposta']}"
+            for item in historico
+        )
+        contents.append(f"Histórico recente deste piloto e sessão:\n{historico_texto}")
+
+    if exigir_chamada:
+        contents.append(
+            "REGRA DE MICROFONE ABERTO: O piloto está em uma call compartilhada. "
+            "Só responda se ele chamar claramente por 'Rádio', 'Engenheiro' ou 'Box' no áudio. "
+            "Se for conversa paralela sem chamar o rádio, responda exatamente a palavra IGNORAR."
+        )
+
+    from importlib import import_module
+
+    types = import_module("google.genai.types")
+    rotulo = texto_pergunta or "[Áudio da call Discord]"
+    if audio_bytes:
+        if len(audio_bytes) > _MAX_RADIO_AUDIO_BYTES:
+            raise ValueError("Áudio excede o limite de 20 MB")
+        contents.append(getattr(types, "Part").from_bytes(
+            data=audio_bytes,
+            mime_type=mime_type or "audio/wav",
+        ))
+        contents.append("Ouça o áudio do piloto acima e responda como engenheiro de pista.")
+    elif texto_pergunta:
+        contents.append(f"Pergunta do piloto: {texto_pergunta}")
+    else:
+        return ""
+
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=contents,
+        config=getattr(types, "GenerateContentConfig")(
+            system_instruction=SYSTEM_ENGENHEIRO_F1,
+            temperature=0.35,
+            max_output_tokens=280,
+        ),
+    )
+    resposta = (response.text or "").strip()
+    if not resposta or resposta.upper().startswith("IGNORAR"):
+        return ""
+
+    _registrar_historico_radio(foco_historico, rotulo, resposta)
+    return resposta
+
+
+@app.route("/api/discord_speak", methods=["POST"])
+def api_discord_speak():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = request.form
+    texto = str(payload.get("text") or "").strip()
+    if not texto:
+        return jsonify({"ok": False, "spoken": False, "erro": "Texto vazio"}), 400
+    if len(texto) > 500:
+        return jsonify({"ok": False, "spoken": False, "erro": "Texto excede 500 caracteres"}), 413
+    return jsonify({"ok": True, "spoken": _enviar_fala_discord(texto)})
+
+
+@app.route("/api/discord_sync", methods=["POST"])
+def api_discord_sync():
+    global _ULTIMO_PILOTO_FOCO
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = request.form
+    piloto = str(payload.get("piloto_foco") or "").strip()
+    if len(piloto) > 100:
+        return jsonify({"ok": False, "erro": "Nome do piloto excede 100 caracteres"}), 413
+    if piloto:
+        _ULTIMO_PILOTO_FOCO = piloto
+    return jsonify({"ok": True, "piloto_foco": _ULTIMO_PILOTO_FOCO})
+
+
+@app.route("/api/discord_voice_config", methods=["GET", "POST"])
+def api_discord_voice_config():
+    global _DISCORD_VOICE_ALWAYS_ON
+    if request.method == "POST":
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            payload = request.form
+        value = payload.get("always_on")
+        if isinstance(value, bool):
+            _DISCORD_VOICE_ALWAYS_ON = value
+        elif isinstance(value, str):
+            _DISCORD_VOICE_ALWAYS_ON = value.strip().lower() in ("1", "true", "sim", "on")
+        else:
+            return jsonify({"ok": False, "erro": "Informe always_on como booleano"}), 400
+
+        if _DISCORD_VOICE_ALWAYS_ON_CB is not None:
+            _DISCORD_VOICE_ALWAYS_ON_CB(_DISCORD_VOICE_ALWAYS_ON)
+
+    return jsonify({
+        "ok": True,
+        "always_on": _DISCORD_VOICE_ALWAYS_ON,
+        "auto_join_configured": bool(os.environ.get("DISCORD_AUTO_JOIN_USER_ID", "").strip()),
+    })
+
+
 @app.route("/api/radio_gemini", methods=["POST"])
 def api_radio_gemini():
+    global _ULTIMO_PILOTO_FOCO
     audio_file = request.files.get("audio")
     texto_pergunta = (request.form.get("text") or "").strip()
     piloto_foco = (request.form.get("piloto_foco") or "").strip()
@@ -1580,10 +1887,24 @@ def api_radio_gemini():
         return jsonify({"ok": False, "erro": "Dependência google-genai não instalada"}), 503
 
     telemetria = _coletar_telemetria_live(piloto_foco)
+    if piloto_foco:
+        _ULTIMO_PILOTO_FOCO = piloto_foco
+    historico_foco = _radio_historico_key(telemetria)
+    historico = _obter_historico_radio(historico_foco)
+
     contents = [
         "Telemetria ao vivo:\n"
         + json.dumps(telemetria, ensure_ascii=False, separators=(",", ":"))
     ]
+    if historico:
+        historico_texto = "\n".join(
+            f"- Piloto: {item['pergunta']} | Engenheiro: {item['resposta']}"
+            for item in historico
+        )
+        contents.append(
+            f"Histórico recente deste piloto e sessão:\n{historico_texto}"
+        )
+    rotulo_pergunta = texto_pergunta or "[Pergunta por áudio]"
 
     if audio_bytes and audio_file is not None:
         mime_type = audio_file.mimetype or "audio/webm"
@@ -1599,14 +1920,15 @@ def api_radio_gemini():
             contents=contents,
             config=getattr(types, "GenerateContentConfig")(
                 system_instruction=SYSTEM_ENGENHEIRO_F1,
-                temperature=0.4,
-                max_output_tokens=140,
+                temperature=0.35,
+                max_output_tokens=280,
             ),
         )
         resposta = (response.text or "").strip()
         if not resposta:
             app.logger.warning("Gemini retornou uma resposta vazia para o rádio")
             return jsonify({"ok": False, "erro": "Gemini não retornou uma resposta"}), 502
+        _registrar_historico_radio(historico_foco, rotulo_pergunta, resposta)
         return jsonify({"ok": True, "reply": resposta})
     except Exception:
         app.logger.exception("Falha na geração da resposta do rádio Gemini")
