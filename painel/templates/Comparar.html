@@ -402,10 +402,10 @@ function transformDadosVoltas(raw, stintsData = { pilotos: [] }, voltasAfetadas 
       ? [...temposBrutos].sort((a, b) => a - b)[Math.floor(temposBrutos.length / 2)]
       : 0;
 
-    // ✅ FIX 2: base "limpa" de verdade — tira SC/VSC/bandeira e in/out-lap
+    // Igual ao Media_lap: todas as voltas validas, tirando so SC/VSC.
+    // Volta ruim conta contra quem fez ela, sem corte de outlier.
     const voltasParaMedia = validLaps.filter(v => {
-      if (voltasAfetadas && voltasAfetadas.has(v.n)) return false;     // SC / VSC / bandeira
-      if (medianaBruta && v.t > medianaBruta * 1.08) return false;     // in-lap / out-lap / erro
+      if (voltasAfetadas && voltasAfetadas.has(v.n)) return false;     // SC / VSC
       return true;
     });
 
@@ -537,7 +537,7 @@ const App = () => {
         else if (t.includes('VERMELH'))                tipo = 'VERMELHA';
         else if (t.includes('AMAREL'))                tipo = 'AMARELA';
         for (let v = ini; v <= fim; v++){
-           afetadas.add(v);
+           if (tipo === 'SC' || tipo === 'VSC') afetadas.add(v);
            bandMap[v] = tipo;
         }
       });

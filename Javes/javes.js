@@ -159,6 +159,7 @@
 
   function mostrar(estado) {
     ultimoEstado = estado;
+    verificarAlertas(estado);
     ultimosInsights = gerarInsights(estado);
     var pilotos = (estado && estado.pilotos) || [];
 
@@ -207,6 +208,67 @@
   var processando = false;
   var conversaAte = 0;
   var PALAVRAS_ATIVACAO = ["radio", "engenheiro", "javes"];
+
+
+  // ------------------------------------------------------------------
+  // Alertas proativos: a Javes fala sozinha, so no critico e com
+  // cooldown por tipo de alerta, para nao virar tagarela. So fala com
+  // o radio ligado (clique inicial libera o audio do navegador).
+  // ------------------------------------------------------------------
+  var ultimoAlerta = {};
+  var COOLDOWN_ALERTA_MS = 90000;
+
+  function alertar(chave, texto) {
+    var agora = Date.now();
+    if (ultimoAlerta[chave] && agora - ultimoAlerta[chave] < COOLDOWN_ALERTA_MS) return;
+    ultimoAlerta[chave] = agora;
+    falar(texto);
+  }
+
+  function verificarAlertas(estado) {
+    if (!radioLigado || falando || processando) return;
+    var pilotos = (estado && estado.pilotos) || [];
+    var eu = pilotos.find(function (p) { return Number(p.m_ai_controlled) === 0; }) || pilotos[0];
+    if (!eu) return;
+
+    var desgaste = Array.isArray(eu.tyre_wear) ? eu.tyre_wear.map(Number) : [];
+    var piorRoda = desgaste.length ? Math.max.apply(null, desgaste) : 0;
+    if (piorRoda >= 75 && Number(eu.pit) === 0) {
+      alertar("pneu", "Box agora. Pneu no limite, " + Math.round(piorRoda) + " por cento de desgaste.");
+      return;
+    }
+
+    var combustivel = Number(eu.fuelRemainingLaps);
+    if (Number.isFinite(combustivel) && combustivel <= 1.5 && Number(eu.pit) === 0) {
+      alertar("combustivel", "Combustível crítico. Restam " +
+        combustivel.toFixed(1).replace(".", ",") + " voltas.");
+      return;
+    }
+
+    var asa = Math.max(Number(eu.FrontLeftWingDamage) || 0, Number(eu.FrontRightWingDamage) || 0);
+    if (asa >= 30) {
+      alertar("asa", "Dano na asa dianteira, " + Math.round(asa) + " por cento. Considera parar.");
+      return;
+    }
+
+    var sessao = (estado && estado.sessao) || {};
+    var chuva = Number(sessao.chance_chuva);
+    if (Number.isFinite(chuva) && chuva >= 50) {
+      alertar("chuva", "Chuva chegando. Chance de " + Math.round(chuva) + " por cento.");
+      return;
+    }
+
+    // Carro atras a menos de 0,5s: ameaca de ultrapassagem.
+    var idx = pilotos.indexOf(eu);
+    var tras = pilotos[idx + 1];
+    if (tras && Number(eu.pit) === 0 && Number(tras.pit) === 0) {
+      var diferenca = Number(tras.delta_to_leader) - Number(eu.delta_to_leader);
+      if (diferenca > 0 && diferenca < 500) {
+        alertar("tras", nome(tras) + " atrás, a " +
+          (diferenca / 1000).toFixed(1).replace(".", ",") + " segundos.");
+      }
+    }
+  }
 
   function normalizarTexto(texto) {
     return String(texto || "").toLowerCase()

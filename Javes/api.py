@@ -39,7 +39,7 @@ from collections.abc import Callable
 
 from flask import Blueprint, Flask, Response, jsonify, request
 
-from Javes import analisador
+from Javes import analisador , ia
 from Javes.estado import montar_estado
 
 # O tipo declarado evita o VS Code inferir "None" a partir do except e
@@ -158,6 +158,7 @@ def status():
             "pista": sessao.get("pista"),
             "volta_atual": sessao.get("volta_atual"),
             "gerado_em": estado["gerado_em"],
+            **ia.status_ia(),
         }
     )
 
@@ -171,7 +172,12 @@ def estado():
 
 @javes_bp.post("/radio")
 def radio():
-    """Radio do engenheiro, sem Gemini: pergunta em texto, resposta curta.
+    """Radio da Javes: pergunta em texto, resposta curta.
+
+    Pergunta de numero (pneu, gap, box) responde na camada local,
+    instantanea e gratis. Pergunta aberta de estrategia vai para a IA
+    (Javes/ia.py), se houver chave no ambiente; sem chave, a camada
+    local responde do mesmo jeito.
 
     Corpo JSON: {"pergunta": "como ta meu pneu?", "piloto": "nome ou indice"}
     O campo piloto e opcional; sem ele, responde pelo piloto humano.
@@ -179,7 +185,7 @@ def radio():
     dados = request.get_json(silent=True) or {}
     pergunta = dados.get("pergunta") or request.form.get("pergunta") or ""
     foco = dados.get("piloto") or request.form.get("piloto")
-    return jsonify(analisador.responder_radio(pergunta, foco=foco))
+    return jsonify(ia.responder_radio_ia(pergunta, foco=foco))
 
 
 @javes_bp.get("/stream")

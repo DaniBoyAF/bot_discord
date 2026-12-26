@@ -14,6 +14,32 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 
 app = Flask(__name__)
+# Maior velocidade por volta de cada piloto, calculado aqui no app a
+# partir da velocidade instantanea que o parser ja entrega (speed_trap).
+# Chave: indice do piloto. Guarda o pico da volta atual, o arquivo por
+# volta e o pico da sessao.
+_VELOCIDADE_MAX = {}
+
+def _registrar_velocidade(idx, velocidade, volta):
+    if velocidade is None or velocidade <= 0:
+        return _VELOCIDADE_MAX.get(idx, {})
+    reg = _VELOCIDADE_MAX.setdefault(idx, {
+        "volta": volta, "max_volta_atual": 0.0,
+        "por_volta": {}, "max_sessao": 0.0,
+    })
+    if volta != reg["volta"]:
+        if reg["volta"] and reg["max_volta_atual"] > 0:
+            reg["por_volta"][reg["volta"]] = reg["max_volta_atual"]
+        reg["volta"] = volta
+        reg["max_volta_atual"] = 0.0
+    if velocidade > reg["max_volta_atual"]:
+        reg["max_volta_atual"] = float(velocidade)
+    if volta:
+        reg["por_volta"][volta] = reg["max_volta_atual"]
+    if velocidade > reg["max_sessao"]:
+        reg["max_sessao"] = float(velocidade)
+    return reg
+
 STATIC_PATH = os.path.join(os.path.dirname(__file__), "static")
 DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "f1_telemetry.db"))
 try:
@@ -428,6 +454,74 @@ def historico_sessoes():
         print(f"Erro historico_sessoes: {e}")
         return jsonify([])
 
+
+@app.route("/api/melhores_voltas/<int:sessao_id>")
+def melhores_voltas(sessao_id):
+    """Amostras da melhor volta dos 3 pilotos mais rapidos da sessao."""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cur = conn.cursor()
+    existe = cur.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='volta_amostras'"
+    ).fetchone()
+    if not existe:
+        conn.close()
+        return jsonify({"pilotos": []})
+    # Banco de antes das colunas novas: cria o que faltar.
+    _cols = [r[1] for r in cur.execute("PRAGMA table_info(volta_amostras)")]
+    for _col, _tipo in (("rpm", "INTEGER"), ("marcha", "INTEGER"), ("drs", "INTEGER"),
+                        ("bateria", "REAL"), ("pos_x", "REAL"), ("pos_z", "REAL"), ("direcao", "REAL")):
+        if _col not in _cols:
+            cur.execute(f"ALTER TABLE volta_amostras ADD COLUMN {_col} {_tipo}")
+    conn.commit()
+    todos = cur.execute("""
+        SELECT va.piloto_id, p.nome, MIN(va.tempo_volta) AS tempo,
+               MAX(va.numero_volta) AS numero_volta
+        FROM volta_amostras va
+        JOIN pilotos p ON p.id = va.piloto_id
+        WHERE va.sessao_id = ?
+        GROUP BY va.piloto_id
+        ORDER BY tempo ASC
+    """, (sessao_id,)).fetchall()
+    escolhidos = request.args.get("pilotos", "")
+    if escolhidos:
+        ids = [int(x) for x in escolhidos.split(",") if x.strip().isdigit()]
+        tops = [t for t in todos if t["piloto_id"] in ids][:4]
+    else:
+        tops = todos[:3]
+    pilotos = []
+    for t in tops:
+        amostras = cur.execute("""
+            SELECT distancia, velocidade, acelerador, freio, tempo_acumulado,
+                   COALESCE(rpm, 0) AS rpm, COALESCE(marcha, 0) AS marcha,
+                   COALESCE(drs, 0) AS drs, COALESCE(bateria, 0) AS bateria,
+                   COALESCE(pos_x, 0) AS pos_x, COALESCE(pos_z, 0) AS pos_z,
+                   COALESCE(direcao, 0) AS direcao
+            FROM volta_amostras
+            WHERE sessao_id = ? AND piloto_id = ?
+            ORDER BY distancia ASC
+        """, (sessao_id, t["piloto_id"])).fetchall()
+        pilotos.append({
+            "id": t["piloto_id"],
+            "nome": t["nome"],
+            "tempo": t["tempo"],
+            "numero_volta": t["numero_volta"],
+            "amostras": [dict(a) for a in amostras],
+        })
+    # Formula da sessao: F2 mantem DRS; F1 26 usa bateria (modo
+    # ultrapassagem). Sem campo salvo, assume pelo nome da sessao.
+    formula = "F1"
+    try:
+        row = cur.execute("SELECT tipo_sessao FROM sessoes WHERE id = ?", (sessao_id,)).fetchone()
+        if row and "F2" in str(row[0] or ""):
+            formula = "F2"
+    except Exception:
+        pass
+    conn.close()
+    lista = [{"id": t["piloto_id"], "nome": t["nome"], "tempo": t["tempo"]}
+             for t in todos]
+    return jsonify({"pilotos": pilotos, "formula": formula, "todos": lista})
+
 @app.route("/dados_voltas/<int:sessao_id>")
 def dados_voltas(sessao_id):
     try:
@@ -478,8 +572,12 @@ def dados_voltas(sessao_id):
             except (TypeError, ValueError):
                 team_id = -1
 
-            cur.execute("""
-                SELECT numero_volta, 
+            cur.execute("PRAGMA table_info(voltas)")
+            _tem_vel = 'velocidade_maxima' in [c[1] for c in cur.fetchall()]
+            _vel_sql = "MAX(velocidade_maxima) as velocidade_maxima," if _tem_vel else "NULL as velocidade_maxima,"
+            cur.execute(f"""
+                SELECT numero_volta,
+                       {_vel_sql}
                        AVG(tempo_volta) as tempo_volta,
                        AVG(setor1) as setor1, 
                        AVG(setor2) as setor2, 
@@ -497,7 +595,8 @@ def dados_voltas(sessao_id):
                     "tempo_total": v["tempo_volta"],
                     "setor1": v["setor1"],
                     "setor2": v["setor2"],
-                    "setor3": v["setor3"]
+                    "setor3": v["setor3"],
+                    "velocidade_maxima": v["velocidade_maxima"]
                 })
 
             cur.execute("""
@@ -826,6 +925,7 @@ def dados_completos_live():
             "tipo_sessao":   _stype_name,
             "total_voltas":  _total_laps,
             "volta_atual":   max_lap,
+            "session_time_left": int(getattr(SESSION, 'm_session_time_left', 0) or 0),
             "temp_pista":    _temp_pista,
             "temp_ar":       _temp_ar,
             "chance_chuva":  _get_rain_percent(),
@@ -1004,7 +1104,7 @@ def dados_completos_live():
 
             for i, x in enumerate(pilotos_live):
                 d = x['delta_to_leader']
-                if isinstance(d, (int, float)) and d > 0:
+                if isinstance(d, (int, float)) and 0 < d <= 3600:
                     x['gap'] = round(float(d), 3)
                 elif x['best_lap'] and sb_lap:
                     x['gap'] = round(x['best_lap'] - sb_lap, 3)
@@ -1015,7 +1115,7 @@ def dados_completos_live():
                     x['interval'] = 0.0
                 else:
                     prev = pilotos_live[i-1]
-                    if x['gap'] is not None and prev['gap'] is not None:
+                    if x['gap'] is not None and prev['gap'] is not None and x['gap'] >= prev['gap']:
                         x['interval'] = round(x['gap'] - prev['gap'], 3)
                     else:
                         x['interval'] = None
@@ -1324,6 +1424,8 @@ def api_mapa_posicoes():
             speed = round(speed_ms * 3.6, 1)
             try: speed_trap = int(getattr(p, 'speed_trap', 0) or 0)
             except (TypeError, ValueError): speed_trap = 0
+            _vel = _registrar_velocidade(
+                idx, speed_trap, int(getattr(p, 'current_lap_num', 0) or 0))
 
             delta = getattr(p, 'delta_to_leader', None)
             if isinstance(delta, str): delta = None
@@ -1334,6 +1436,9 @@ def api_mapa_posicoes():
             pilotos_raw.append({
                 "idx": idx, "nome": nome, "numero": getattr(p, 'numero', None), "posicao": getattr(p, 'position', None),
                 "x": x, "z": z, "has_pos": has_pos, "speed": speed, "speed_trap": speed_trap,
+                "velocidade_max_volta": round(_vel.get("max_volta_atual", 0.0), 1),
+                "velocidade_max_sessao": round(_vel.get("max_sessao", 0.0), 1),
+                "velocidade_max_por_volta": {str(k): round(v, 1) for k, v in _vel.get("por_volta", {}).items()},
                 "speed_ms": speed_ms,
                 "cor": teams_color_dictionary.get(team_id, "#888888"), "equipe": teams_name_dictionary.get(team_id, "?"),
                 "pit_on": pit_on, "pit": pit_on, "is_pit": pit_on, "tyre": tyre_name,
@@ -1358,13 +1463,20 @@ def api_mapa_posicoes():
 
         pilotos_raw.sort(key=lambda y: (y['posicao'] is None, y['posicao'] if y['posicao'] else 999))
 
+        _melhores = [y['best_lap'] for y in pilotos_raw if y.get('best_lap')]
+        _sb = min(_melhores) if _melhores else None
         for i, y in enumerate(pilotos_raw):
             d = y.get('delta_to_leader')
-            y['gap'] = round(float(d), 3) if isinstance(d, (int, float)) and d >= 0 else None
+            if isinstance(d, (int, float)) and 0 <= d <= 3600:
+                y['gap'] = round(float(d), 3)
+            elif y.get('best_lap') and _sb:
+                y['gap'] = round(y['best_lap'] - _sb, 3)
+            else:
+                y['gap'] = None
             if i == 0: y['interval'] = 0.0 if y.get('gap') == 0 else None
             else:
                 prev = pilotos_raw[i-1]
-                if y.get('gap') is not None and prev.get('gap') is not None: y['interval'] = round(y['gap'] - prev['gap'], 3)
+                if y.get('gap') is not None and prev.get('gap') is not None and y['gap'] >= prev['gap']: y['interval'] = round(y['gap'] - prev['gap'], 3)
                 else: y['interval'] = None
 
         _sb_s1  = [y['best_s1']  for y in pilotos_raw if y.get('best_s1')]

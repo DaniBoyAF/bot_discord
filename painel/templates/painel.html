@@ -580,10 +580,27 @@ function updateHeavyRainAlert(rows) {
 }
 document.addEventListener("pointerdown", unlockRainAudio);
 document.addEventListener("keydown", unlockRainAudio);
+let _tipoSessaoAtual = "";
+
+let _tempoBaseSeg = 0;
+let _tempoBaseTs = 0;
+function _mostrarTempoSessao() {
+  if (!_tempoBaseSeg) return;
+  const seg = Math.max(0, _tempoBaseSeg - (Date.now() - _tempoBaseTs) / 1000);
+  const el = document.getElementById("sessionTimer");
+  if (el) el.textContent =
+    `${String(Math.floor(seg / 60)).padStart(2, "0")}:${String(Math.floor(seg % 60)).padStart(2, "0")}`;
+}
+setInterval(_mostrarTempoSessao, 250);
+
 function formatLeaderboardGap(p, idx, leaderLap) {
   if (idx === 0) return { text: "Leader", className: "leader" };
 
-  const lapsBehind = Math.max(0, (Number(leaderLap) || 0) - (Number(p.current_lap) || 0));
+  const voltaPiloto = Number(p.current_lap) || 0;
+  const voltaLider = Number(leaderLap) || 0;
+  const ehCorrida = !/short|qualy|qualif|practice|treino/i.test(_tipoSessaoAtual);
+  const lapsBehind = (ehCorrida && voltaPiloto > 0 && voltaLider > 0)
+    ? Math.max(0, voltaLider - voltaPiloto) : 0;
   if (lapsBehind > 0) {
     return {
       text: `-${lapsBehind} ${lapsBehind === 1 ? "LAP" : "LAPS"}`,
@@ -996,6 +1013,7 @@ async function atualizar() {
 
     const pista = sessao.nome_pista || "—";
     const tipo  = sessao.tipo_sessao || "Sessão";
+    _tipoSessaoAtual = String(sessao.tipo_sessao || "");
     document.getElementById("sessionName").textContent = `${pista} : ${tipo}`;
     const scBadge = document.getElementById("scBadge");
     const temSC = sessao.sc_status && sessao.sc_status !== "Nenhum";
@@ -1007,8 +1025,22 @@ async function atualizar() {
     if (fBadge) fBadge.textContent = sessao.formula_name || "F1";
     const totalV = sessao.total_voltas || 0;
     const voltaAtual = sessao.volta_atual || 0;
-    document.getElementById("sessionTimer").textContent =
-      totalV ? `LAP ${voltaAtual}/${totalV}` : "LIVE";
+    const segRestante = Number(sessao.session_time_left);
+    const ehSessaoTempo = /short|qualy|qualif|practice|treino/i.test(String(sessao.tipo_sessao || ""));
+    if (ehSessaoTempo && Number.isFinite(segRestante) && segRestante > 0) {
+      // Contagem local: o servidor manda o valor a cada segundo, mas
+      // entre uma busca e outra o relogio anda aqui no navegador.
+      if (segRestante !== _tempoBaseSeg) {
+        _tempoBaseSeg = segRestante;
+        _tempoBaseTs = Date.now();
+      }
+      _mostrarTempoSessao();
+    } else {
+      _tempoBaseSeg = 0;
+      document.getElementById("sessionTimer").textContent = ehSessaoTempo
+        ? "--:--"
+        : (totalV ? `LAP ${voltaAtual}/${totalV}` : "LIVE");
+    }
 
     const flag = flagName(sessao.bandeira || "Verde");
     const badge = document.getElementById("statusBadge");

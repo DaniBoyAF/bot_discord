@@ -979,10 +979,12 @@ safetyCarStatusDict = {
 }
 
 corrida_finalizada = False  # controle para não repetir
+_grid_travado = False        # grid so trava quando o conjunto estiver consistente
+_ultimo_session_type = None  # detecta a virada classificacao -> corrida
 
 
 def start_udp_listener():
-    global corrida_finalizada
+    global corrida_finalizada, _grid_travado, _ultimo_session_type
     from Bot.jogadores import get_jogadores,JOGADORES
     from dados.map_performance import atualizar_dados_motion, limpar_tudo
 
@@ -1003,10 +1005,20 @@ def start_udp_listener():
                 p.posicao_final   = 0
                 p.bestLapTime     = 0.0
             corrida_finalizada = False
+            _grid_travado = False
+            _ultimo_session_type = None
         # ──────────────────────────────────────────────────────────
         if header.m_packet_id == 1:  # PacketSessionData
             SESSION.atualizar(body)
-            atualizar_SessionData(body)  
+            atualizar_SessionData(body)
+            _st = int(getattr(body, "m_session_type", 0) or 0)
+            if _st != _ultimo_session_type:
+                if _st in (10, 11, 12, 15, 16, 17) and _ultimo_session_type not in (10, 11, 12, 15, 16, 17):
+                    # Acabou de virar corrida: grid da classificacao nao vale.
+                    for p in JOGADORES:
+                        p.grid_position = 0
+                    _grid_travado = False
+                _ultimo_session_type = _st
         if header.m_packet_id == 4:  # PacketParticipantsData
             atualizar_participantes(body)
 
@@ -1031,6 +1043,14 @@ def start_udp_listener():
             for idx, car in enumerate(body.m_car_motion_data):
                 tempo_volta = 0
                 atualizar_dados_motion(idx, car, tempo_volta)
+                # Coordenada para o mapa da melhor volta
+                try:
+                    from Bot.jogadores import JOGADORES as _JOG
+                    if idx < len(_JOG):
+                        _JOG[idx].pos_x = float(car.m_world_position_x)
+                        _JOG[idx].pos_z = float(car.m_world_position_z)
+                except Exception:
+                    pass
         elif header.m_packet_id == 3:
             event_code = bytes(body.m_event_string_code).decode('utf-8', errors='ignore').strip("\x00")
             if event_code == "COLL":
@@ -1125,6 +1145,30 @@ def atualizar_speed_trap(pacote_telemetry):
             piloto.throttle   = float(telemetry.m_throttle)
             piloto.brake      = float(telemetry.m_brake)
             piloto.gear       = int(telemetry.m_gear)
+            piloto.rpm        = int(telemetry.m_engine_rpm)
+
+            # Amostra a cada 10 metros da volta atual
+            _dist = getattr(piloto, 'lap_distance', 0) or 0
+            if _dist > 0:
+                _amostras = getattr(piloto, '_amostras_atual', None)
+                if _amostras is None:
+                    _amostras = piloto._amostras_atual = []
+                if not _amostras or _dist - _amostras[-1][0] >= 10:
+                    _amostras.append((
+                        round(_dist, 1),
+                        float(telemetry.m_speed),
+                        round(float(telemetry.m_throttle), 3),
+                        round(float(telemetry.m_brake), 3),
+                        round(getattr(piloto, 'currentLapTime', 0) or 0, 3),
+                        int(telemetry.m_engine_rpm),
+                        int(telemetry.m_gear),
+                        int(telemetry.m_drs),
+                        round(min(100.0, max(0.0,
+                            (getattr(piloto, 'ers_store_energy', 0) or 0) / 4_000_000 * 100)), 1),
+                        round(getattr(piloto, 'pos_x', 0) or 0, 1),
+                        round(getattr(piloto, 'pos_z', 0) or 0, 1),
+                        round(float(getattr(telemetry, 'm_steer', 0) or 0), 3),
+                    ))
             
             # 🆕 DRS ATIVO (aberto agora) — vem do CarTelemetryData
             piloto.drs = int(telemetry.m_drs)   # 0 = fechado, 1 = aberto
@@ -1213,13 +1257,16 @@ def atualizar_final_classification(pacote_final):
             piloto.posicao_final = pos_final
             piloto.position = pos_final   # aqui é a posição REAL de chegada
 
-        # NÃO tocar em grid_position aqui — quem manda é o LapData.
-        # O m_grid_position deste pacote pode vir inconsistente e,
-        # como o LapData tem guard, o valor errado ficaria travado.
+        # Grid oficial da classificacao final: e a fonte definitiva.
+        # Se a captura da largada travou algo errado, aqui corrige.
+        grid_final = int(getattr(data, "m_grid_position", 0) or 0)
+        if grid_final > 0:
+            piloto.grid_position = grid_final
 
         piloto.result_reason = int(getattr(data, "m_result_reason", 0))
 
 def atualizar_lapdata(pacote_lap):
+    global _grid_travado
     print("Atualizando lapdata")
     from Bot.jogadores import JOGADORES
     from Bot.Session import SESSION
@@ -1236,32 +1283,55 @@ def atualizar_lapdata(pacote_lap):
         car_pos = int(getattr(lap, "m_car_position", 0) or 0)
         lap_num = int(getattr(lap, "m_current_lap_num", 0) or 0)
 
+        # Amostras da melhor volta (grafico de volta comparada):
+        # ao virar a volta, se ela foi a melhor, guarda as amostras.
+        _volta_ant = getattr(piloto, '_amostra_volta', 0)
+        if lap_num and _volta_ant and lap_num != _volta_ant:
+            _tempo_volta = lap.m_last_lap_time_in_ms / 1000
+            _amostras = getattr(piloto, '_amostras_atual', [])
+            if _tempo_volta > 0 and len(_amostras) >= 50:
+                _melhor = getattr(piloto, 'melhor_volta_amostras_tempo', 0)
+                if not _melhor or _tempo_volta < _melhor:
+                    piloto.melhor_volta_amostras = list(_amostras)
+                    piloto.melhor_volta_amostras_tempo = _tempo_volta
+                    piloto.melhor_volta_amostras_numero = _volta_ant
+            piloto._amostras_atual = []
+        piloto._amostra_volta = lap_num
+        piloto.lap_distance = float(getattr(lap, "m_lap_distance", 0) or 0)
+
         piloto.lastLapTime = lap.m_last_lap_time_in_ms / 1000
         piloto.currentLapTime = lap.m_current_lap_time_in_ms / 1000
         piloto.position = car_pos
         piloto.current_lap_num = lap_num
 
-        grid = int(getattr(lap, "m_grid_position", 0) or 0)
-        if not em_corrida:
-            piloto.grid_position = 0
-        elif result_status in (2, 3):
-            if grid > 0:
-                piloto.grid_position = grid
-            elif (
-                not getattr(piloto, "grid_position", 0)
-                and lap_num <= 1
-                and lap.m_pit_status == 0
-                and car_pos > 0
-            ):
-                piloto.grid_position = car_pos
+        # Grid e capturado em conjunto, depois do loop (validacao abaixo).
+        piloto._grid_candidato = int(getattr(lap, "m_grid_position", 0) or 0)
+        piloto._result_status = result_status
 
         delta_ms = getattr(lap, "m_deltaToRaceLeaderMSPart", 65535)
         delta_min = getattr(lap, "m_deltaToRaceLeaderMinutesPart", 0)
-        if delta_ms == 65535:
+        if delta_ms == 65535 or delta_min > 30:
+            # Sem delta valido (ex.: ainda sem volta no treino). O jogo
+            # manda sentinela nos minutos e isso virava gap de horas.
             piloto.delta_to_leader = "—"
         else:
             piloto.delta_to_leader = delta_min * 60 + (delta_ms / 1000)
         piloto.pit = lap.m_pit_status != 0
+
+    # ── Trava do grid validada ─────────────────────────────────────
+    # O m_grid_position chega inconsistente no comeco (dois P1, piloto
+    # deslocado). So trava quando o conjunto inteiro estiver coerente:
+    # todos os pilotos ativos com grid > 0 e nenhum numero repetido.
+    if em_corrida and not _grid_travado:
+        ativos = [p for p in JOGADORES if getattr(p, "_result_status", 0) in (2, 3)]
+        candidatos = [getattr(p, "_grid_candidato", 0) for p in ativos]
+        if (len(ativos) >= 2
+                and all(g > 0 for g in candidatos)
+                and len(set(candidatos)) == len(candidatos)):
+            for p in ativos:
+                p.grid_position = p._grid_candidato
+            _grid_travado = True
+            print(f"[Grid] travado com {len(ativos)} pilotos")
 
 
 def atualizar_participantes(pacote_participantes):

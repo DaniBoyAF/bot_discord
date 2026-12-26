@@ -507,7 +507,9 @@ async def salvar_dados(ctx):
     await ctx.send("✅ Coleta iniciada! Aguardando dados do jogo...")
     bot.loop.create_task(volta_salvar(bot))
 
-async def volta_salvar(bot):
+# A funcao e grande por historico; o aviso de complexidade do editor
+# fica silenciado aqui ate a refatoracao em subrotinas.
+async def volta_salvar(bot):  # pyright: ignore
     global TEMPO_INICIO_VOLTAS, sessao_id_atual, voltas_ja_salvas, ultimo_pneu_por_piloto, session_type_atual
     from Bot.jogadores import get_jogadores
     from utils.dictionnaries import tyres_dictionnary, weather_dictionary, safetyCarStatusDict, session_dictionary
@@ -717,7 +719,7 @@ async def volta_salvar(bot):
             except Exception as e:
                 print("Erro no monitor de safety car:", e)
 
-            for j in jogadores:
+            for _idx_j, j in enumerate(jogadores):
                 nome = getattr(j, 'name', None)
                 if not nome:
                     continue
@@ -760,9 +762,19 @@ async def volta_salvar(bot):
                     todas_voltas = getattr(j, "todas_voltas_setores", []) or []
                     Gas = getattr(j, "fuelRemainingLaps", 0)
                     delta = getattr(j, "delta_to_leader", "—")
-                    maior_speed = getattr(j, 'speed_trap', 0)
-                    if isinstance(maior_speed, list) and maior_speed:
-                        maior_speed = max(maior_speed)
+                    # velocidade da telemetria = maior velocidade do piloto
+                    # na sessao, calculada no app. Sem o app novo, cai para
+                    # a velocidade instantanea que o parser entrega.
+                    maior_speed = 0
+                    try:
+                        from painel.app import _VELOCIDADE_MAX as _VM_T
+                        maior_speed = _VM_T.get(_idx_j, {}).get('max_sessao', 0) or 0
+                    except Exception:
+                        maior_speed = 0
+                    if not maior_speed:
+                        maior_speed = getattr(j, 'speed_trap', 0)
+                        if isinstance(maior_speed, list) and maior_speed:
+                            maior_speed = max(maior_speed)
                     maior_speed = maior_speed if isinstance(maior_speed, (int, float)) else 0
 
                     for volta in todas_voltas:
@@ -831,6 +843,17 @@ async def volta_salvar(bot):
                             )
                             row = cursor.fetchone()
 
+                            # Maior velocidade da volta, calculada no app
+                            _vel_max = None
+                            try:
+                                from painel.app import _VELOCIDADE_MAX as _VM
+                                _reg = _VM.get(_idx_j, {})
+                                _vel_max = _reg.get('por_volta', {}).get(nv)
+                                if _vel_max is None and _reg.get('volta') == nv:
+                                    _vel_max = _reg.get('max_volta_atual')
+                            except Exception:
+                                _vel_max = None
+
                             _coalesce = lambda new, old: new if new is not None else old
 
                             if row:
@@ -845,17 +868,18 @@ async def volta_salvar(bot):
                                 try:
                                     cursor.execute('''
                                         UPDATE voltas
-                                        SET tempo_volta = ?, setor1 = ?, setor2 = ?, setor3 = ?
+                                        SET tempo_volta = ?, setor1 = ?, setor2 = ?, setor3 = ?,
+                                            velocidade_maxima = MAX(COALESCE(velocidade_maxima, 0), COALESCE(?, 0))
                                         WHERE id = ?
-                                    ''', (merged_tempo, merged_s1, merged_s2, merged_s3, vid))
+                                    ''', (merged_tempo, merged_s1, merged_s2, merged_s3, _vel_max, vid))
                                 except Exception as e:
                                     print("Erro update volta:", e)
                             else:
                                 try:
                                     cursor.execute('''
-                                        INSERT INTO voltas (sessao_id, piloto_id, numero_volta, tempo_volta, setor1, setor2, setor3, posicao)
-                                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                                    ''', (sessao_id_atual, piloto_id, nv, tempo_total_val, s1_val, s2_val, s3_val, getattr(j, 'position', None)))
+                                        INSERT INTO voltas (sessao_id, piloto_id, numero_volta, tempo_volta, setor1, setor2, setor3, posicao, velocidade_maxima)
+                                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    ''', (sessao_id_atual, piloto_id, nv, tempo_total_val, s1_val, s2_val, s3_val, getattr(j, 'position', None), _vel_max))
                                 except Exception as e:
                                     print("Erro insert volta:", e)
 
@@ -985,12 +1009,58 @@ async def volta_salvar(bot):
                     except Exception as e:
                         print("Erro salvar ultrapassagens:", e)
 
+                    # amostras da melhor volta (grafico de volta comparada)
+                    try:
+                        _amostras = getattr(j, 'melhor_volta_amostras', None)
+                        _tempo_amostra = getattr(j, 'melhor_volta_amostras_tempo', 0)
+                        if _amostras and _tempo_amostra:
+                            cursor.execute("""CREATE TABLE IF NOT EXISTS volta_amostras (
+                                sessao_id INTEGER, piloto_id INTEGER,
+                                numero_volta INTEGER, tempo_volta REAL,
+                                distancia REAL, velocidade REAL,
+                                acelerador REAL, freio REAL, tempo_acumulado REAL,
+                                rpm INTEGER, marcha INTEGER, drs INTEGER,
+                                bateria REAL, pos_x REAL, pos_z REAL, direcao REAL,
+                                UNIQUE(sessao_id, piloto_id, distancia))""")
+                            for _col, _tipo in (("rpm", "INTEGER"), ("marcha", "INTEGER"), ("drs", "INTEGER"),
+                                 ("bateria", "REAL"), ("pos_x", "REAL"), ("pos_z", "REAL"), ("direcao", "REAL")):
+                                _cols = [r[1] for r in cursor.execute("PRAGMA table_info(volta_amostras)")]
+                                if _col not in _cols:
+                                    cursor.execute(f"ALTER TABLE volta_amostras ADD COLUMN {_col} {_tipo}")
+                            _ja = cursor.execute(
+                                "SELECT MIN(tempo_volta) FROM volta_amostras WHERE sessao_id=? AND piloto_id=?",
+                                (sessao_id_atual, piloto_id)).fetchone()[0]
+                            if _ja is None or _tempo_amostra < _ja:
+                                cursor.execute(
+                                    "DELETE FROM volta_amostras WHERE sessao_id=? AND piloto_id=?",
+                                    (sessao_id_atual, piloto_id))
+                                cursor.executemany(
+                                    """INSERT OR IGNORE INTO volta_amostras
+                                       (sessao_id, piloto_id, numero_volta, tempo_volta,
+                                        distancia, velocidade, acelerador, freio, tempo_acumulado,
+                                        rpm, marcha, drs, bateria, pos_x, pos_z, direcao)
+                                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                    [(sessao_id_atual, piloto_id,
+                                      getattr(j, 'melhor_volta_amostras_numero', 0),
+                                      _tempo_amostra, *a) for a in _amostras])
+                    except Exception as e:
+                        print("Erro salvar amostras da melhor volta:", e)
+
                     # telemetria
                     try:
-                        cursor.execute('''
-                            INSERT OR REPLACE INTO telemetria (sessao_id, piloto_id, velocidade ,delta_to_leader, timestamp)
-                            VALUES (?, ?, ?, ? , ?)
-                        ''', (sessao_id_atual, piloto_id, maior_speed,delta, time.time()))
+                        _cols = {r[1] for r in cursor.execute("PRAGMA table_info(telemetria)")}
+                        _extra = {
+                            'rpm': getattr(j, 'rpm', None),
+                            'marcha': getattr(j, 'gear', None),
+                            'acelerador': getattr(j, 'throttle', None),
+                            'freio': getattr(j, 'brake', None),
+                        }
+                        _extra = {k: v for k, v in _extra.items() if k in _cols}
+                        _nomes = ['sessao_id', 'piloto_id', 'velocidade', 'delta_to_leader', 'timestamp'] + list(_extra)
+                        _vals = [sessao_id_atual, piloto_id, maior_speed, delta, time.time()] + list(_extra.values())
+                        cursor.execute(
+                            f"INSERT OR REPLACE INTO telemetria ({', '.join(_nomes)}) "
+                            f"VALUES ({', '.join('?' * len(_nomes))})", _vals)
                     except Exception as e:
                         print("Erro insert telemetria:", e)
 
@@ -1553,9 +1623,13 @@ def migrar_voltas_posicao():
         conn = sqlite3.connect(DB_PATH)
         cur = conn.cursor()
         cur.execute('PRAGMA table_info(voltas)')
-        if 'posicao' not in [r[1] for r in cur.fetchall()]:
+        cols = [r[1] for r in cur.fetchall()]
+        if 'posicao' not in cols:
             cur.execute('ALTER TABLE voltas ADD COLUMN posicao INTEGER')
             print('Migration: posicao adicionada em voltas')
+        if 'velocidade_maxima' not in cols:
+            cur.execute('ALTER TABLE voltas ADD COLUMN velocidade_maxima REAL')
+            print('Migration: velocidade_maxima adicionada em voltas')
         conn.commit(); conn.close()
     except Exception as e:
         print(f'Erro migrar_voltas_posicao: {e}')
@@ -2021,4 +2095,3 @@ if __name__ == "__main__":
 
     threading.Thread(target=monitor_de_pistas, daemon=True).start()
 
-bot.run(TOKEN)

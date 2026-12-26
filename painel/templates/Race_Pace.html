@@ -1,1015 +1,1955 @@
 <!DOCTYPE html>
-<html lang="pt-br">
+<html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GP Dashboard - Race Pace</title>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <style>
-        #root { min-height: 100vh; }
-        @keyframes spin { to { transform: rotate(360deg); } }
-        .animate-spin { animation: spin 2s linear infinite; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Race Pace — Telemetria Comparada</title>
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Titillium+Web:wght@400;600;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #06070b;
+    --surface: #0c0f17;
+    --surface-2: #121725;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: #f1f5f9;
+    --muted: #8b95ad;
+    --f1-red: #e10600;
+    --turn-yellow: #ffd400;
+    --font-ui: 'Titillium Web', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(900px 420px at 15% -8%, rgba(225, 6, 0, 0.14), transparent 60%),
+      radial-gradient(700px 380px at 85% -10%, rgba(0, 229, 195, 0.08), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 18px 20px 42px;
+  }
+
+  /* Barra superior */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .voltar {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: #cbd5e1;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.4px;
+    transition: all 0.18s ease;
+  }
+  .voltar:hover {
+    color: #fff;
+    border-color: var(--border-strong);
+    background: var(--surface-2);
+    transform: translateX(-2px);
+  }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .badge-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+  .badge-pill.live {
+    border-color: rgba(225, 6, 0, 0.45);
+    background: rgba(225, 6, 0, 0.12);
+    color: #ff6b66;
+  }
+  .badge-pill.turns {
+    border-color: rgba(255, 212, 0, 0.4);
+    background: rgba(255, 212, 0, 0.1);
+    color: var(--turn-yellow);
+  }
+
+  /* Container principal */
+  .panel {
+    position: relative;
+    background: linear-gradient(180deg, rgba(16, 20, 32, 0.96), rgba(10, 13, 20, 0.98));
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+  }
+  .panel::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, var(--f1-red) 0%, #ff7a00 45%, #00e5c3 100%);
+  }
+
+  .hero-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .hero-title-group { display: flex; flex-direction: column; gap: 2px; }
+  .hero-kicker {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--f1-red);
+  }
+  .hero-title {
+    margin: 0;
+    font-size: clamp(22px, 3vw, 28px);
+    font-weight: 900;
+    letter-spacing: 0.6px;
+    line-height: 1.1;
+  }
+  .hero-sub {
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  /* Seletor de pilotos */
+  .selector-box {
+    background: rgba(6, 8, 13, 0.65);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin-bottom: 16px;
+  }
+  .selector-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .selector-label {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: var(--muted);
+  }
+  .selector-count {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #cbd5e1;
+  }
+  .vc-escolha {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .pilot-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 13px;
+    border-radius: 999px;
+    background: #141926;
+    color: #9aa5be;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+  .pilot-btn:hover {
+    background: #1d2436;
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.25);
+    transform: translateY(-1px);
+  }
+  .pilot-btn.active {
+    color: #fff;
+    background: color-mix(in srgb, var(--pcol, #e10600) 20%, #141926);
+    border-color: var(--pcol, #e10600);
+    box-shadow: 0 0 14px color-mix(in srgb, var(--pcol, #e10600) 32%, transparent);
+  }
+  .pilot-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #475569;
+    flex-shrink: 0;
+  }
+  .pilot-btn.active .pilot-dot {
+    background: var(--pcol, #e10600);
+    box-shadow: 0 0 8px var(--pcol, #e10600);
+  }
+
+  /* Cards de resumo dos pilotos selecionados */
+  .driver-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .driver-card {
+    position: relative;
+    background: linear-gradient(160deg, rgba(20, 25, 39, 0.92), rgba(11, 14, 22, 0.96));
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--pcol, #ff7a00);
+    border-radius: 12px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .dc-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .dc-name {
+    font-size: 16px;
+    font-weight: 900;
+    letter-spacing: 0.3px;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dc-lap {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    background: rgba(255, 255, 255, 0.05);
+    padding: 2px 7px;
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+  .dc-time-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .dc-time {
+    font-family: var(--font-mono);
+    font-size: 21px;
+    font-weight: 800;
+    color: var(--pcol, #fff);
+    letter-spacing: -0.4px;
+  }
+  .dc-delta {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  .dc-delta.ref {
+    background: rgba(0, 229, 195, 0.14);
+    color: #00e5c3;
+    border: 1px solid rgba(0, 229, 195, 0.35);
+  }
+  .dc-delta.pos {
+    background: rgba(239, 68, 68, 0.14);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.32);
+  }
+  .dc-delta.neg {
+    background: rgba(34, 197, 94, 0.14);
+    color: #4ade80;
+    border: 1px solid rgba(34, 197, 94, 0.32);
+  }
+  .dc-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .dc-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .dc-stat-lbl {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.7px;
+    color: var(--muted);
+  }
+  .dc-stat-val {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: #e2e8f0;
+  }
+
+  /* Barra de controles do gráfico */
+  .section-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 4px 0 10px;
+  }
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 15px;
+    font-weight: 900;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #f8fafc;
+  }
+  .section-title::before {
+    content: "";
+    width: 4px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--f1-red);
+  }
+  .section-hint {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .mini-btn {
+    background: #151b2b;
+    color: #e2e8f0;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 5px 11px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .mini-btn:hover { background: #1e273d; border-color: #fff; }
+  .mini-btn.accent {
+    background: rgba(225, 6, 0, 0.16);
+    border-color: rgba(225, 6, 0, 0.55);
+    color: #ff8a86;
+  }
+  .mini-btn.accent:hover { background: rgba(225, 6, 0, 0.28); color: #fff; }
+  .mini-btn.turn-on {
+    background: rgba(255, 212, 0, 0.16);
+    border-color: rgba(255, 212, 0, 0.55);
+    color: var(--turn-yellow);
+  }
+  .hidden { display: none !important; }
+
+  /* Área do canvas de telemetria */
+  .chart-shell {
+    position: relative;
+    background: #080a10;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 8px 6px 6px;
+    overflow: hidden;
+  }
+  #vcCanvas {
+    display: block;
+    width: 100%;
+    cursor: crosshair;
+    user-select: none;
+    touch-action: pan-y;
+  }
+
+  /* Tooltip flutuante */
+  .tele-tooltip {
+    position: fixed;
+    z-index: 60;
+    pointer-events: none;
+    min-width: 260px;
+    background: rgba(9, 12, 20, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 10px;
+    padding: 10px 12px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75);
+    backdrop-filter: blur(8px);
+    opacity: 0;
+    transition: opacity 0.1s ease;
+  }
+  .tele-tooltip.show { opacity: 1; }
+  .tt-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 6px;
+    margin-bottom: 7px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 800;
+    color: #94a3b8;
+  }
+  .tt-turn-tag {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--turn-yellow);
+    color: #090c14;
+    font-weight: 800;
+    font-size: 10px;
+    margin-left: 6px;
+  }
+  .tt-row {
+    display: grid;
+    grid-template-columns: 10px 1fr auto;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .tt-row:last-child { margin-bottom: 0; }
+  .tt-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .tt-driver {
+    font-size: 12px;
+    font-weight: 800;
+    color: #fff;
+    line-height: 1.1;
+  }
+  .tt-sub {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: #94a3b8;
+    margin-top: 2px;
+  }
+  .tt-speed {
+    text-align: right;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 800;
+    color: #fff;
+  }
+  .tt-delta {
+    display: block;
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  /* Mapa da volta + barra de domínio */
+  .map-section {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  .dominance-bar-wrap {
+    margin: 10px 0 12px;
+    background: rgba(6, 8, 13, 0.65);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .dom-labels {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+  .dom-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .dom-pct {
+    font-family: var(--font-mono);
+    font-weight: 800;
+    color: #fff;
+  }
+  .dom-track {
+    display: flex;
+    width: 100%;
+    height: 10px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: #141926;
+    gap: 2px;
+  }
+  .dom-seg {
+    height: 100%;
+    transition: width 0.4s ease;
+  }
+
+  .map-shell {
+    position: relative;
+    background:
+      radial-gradient(circle at 50% 50%, rgba(25, 33, 52, 0.45), rgba(8, 10, 16, 0.98) 75%);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  #vcMapa {
+    display: block;
+    width: 100%;
+    cursor: crosshair;
+  }
+
+  /* Estados vazio / carregando / aviso */
+  .state-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 10px;
+    padding: 46px 20px;
+    background: rgba(8, 10, 16, 0.7);
+    border: 1px dashed rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    color: #cbd5e1;
+  }
+  .state-box.warn {
+    background: rgba(255, 212, 0, 0.06);
+    border-color: rgba(255, 212, 0, 0.48);
+    color: #ffd400;
+  }
+  .state-box.warn .warn-title {
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    color: #ffd400;
+  }
+  .state-box.warn .warn-desc {
+    font-size: 13px;
+    font-weight: 600;
+    max-width: 620px;
+    line-height: 1.5;
+    color: #fde68a;
+  }
+  .spinner {
+    width: 28px;
+    height: 28px;
+    border: 3px solid rgba(255, 255, 255, 0.12);
+    border-top-color: var(--f1-red);
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  @media (max-width: 700px) {
+    .wrap { padding: 12px 10px 28px; }
+    .panel { padding: 14px; border-radius: 12px; }
+    .driver-cards { grid-template-columns: 1fr; }
+    .tele-tooltip { display: none; }
+  }
+</style>
 </head>
-<body class="bg-gray-900 pb-16">
-    <div id="root">
-        <div style="display: flex; align-items: center; justify-content: center; min-height: 100vh; background: linear-gradient(to bottom right, #1f2937, #991b1b, #1f2937); color: white;">
-            <div style="text-align: center;">
-                <div style="font-size: 4rem; margin-bottom: 1rem;" class="animate-spin">🏎️</div>
-                <h2 style="font-size: 2rem; font-weight: bold;">Carregando Dashboard...</h2>
-            </div>
-        </div>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a class="voltar" href="javascript:history.back()">← Voltar</a>
+    <div class="topbar-right">
+      <span id="badgeFormula" class="badge-pill live hidden">F1</span>
+      <span id="badgeSessao" class="badge-pill hidden">SESSÃO #</span>
+      <span id="badgeDist" class="badge-pill hidden">0 m</span>
+      <span id="badgeCurvas" class="badge-pill turns hidden">0 CURVAS</span>
+    </div>
+  </div>
+
+  <div id="voltaComparada" class="panel">
+    <div class="hero-header">
+      <div class="hero-title-group">
+        <span class="hero-kicker">Análise de Telemetria</span>
+        <h1 class="hero-title">FASTEST LAPS COMPARED</h1>
+        <div class="hero-sub">Velocidade, delta centralizado, curvas detectadas (freio + velocidade + volante), acelerador, freio, RPM, marcha e mapa</div>
+      </div>
+      <div class="ctrl-group">
+        <button id="btnToggleCurvas" class="mini-btn turn-on hidden">Curvas: ON</button>
+        <button id="btnResetZoom" class="mini-btn accent hidden">Resetar Zoom</button>
+        <button id="btnExportChart" class="mini-btn hidden">Salvar PNG</button>
+      </div>
     </div>
 
-    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-    <script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
+    <div id="selectorBox" class="selector-box hidden">
+      <div class="selector-head">
+        <span class="selector-label">Selecionar pilotos para comparação</span>
+        <span id="selectorCount" class="selector-count">0 / 4 selecionados</span>
+      </div>
+      <div id="vcEscolha" class="vc-escolha"></div>
+    </div>
 
-    {% raw %}
-    <script type="text/babel">
-        const { useState, useEffect } = React;
-        
-        const Trophy = ({ size = 24, ...props }) => (
-            <svg {...props} xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
-                <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
-                <path d="M4 22h16"/>
-                <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
-                <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
-                <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
-            </svg>
-        );
+    <div id="vcStatus" class="state-box">
+      <div class="spinner"></div>
+      <div>Carregando telemetria da sessão...</div>
+    </div>
 
-        const Zap = ({ size = 24, ...props }) => (
-            <svg {...props} xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-            </svg>
-        );
+    <div id="vcConteudo" class="hidden">
+      <div id="vcLegenda" class="driver-cards"></div>
 
-        const Flag = ({ size = 24, ...props }) => (
-            <svg {...props} xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/>
-                <line x1="4" y1="22" x2="4" y2="15"/>
-            </svg>
-        );
+      <div class="section-bar">
+        <div class="section-title">Canais de Telemetria</div>
+        <div id="zoomHint" class="section-hint">Passe o mouse para inspecionar · Arraste no gráfico para dar zoom</div>
+      </div>
+      <div class="chart-shell">
+        <canvas id="vcCanvas"></canvas>
+      </div>
 
-        const Clock = ({ size = 24, ...props }) => (
-            <svg {...props} xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="10"/>
-                <polyline points="12 6 12 12 16 14"/>
-            </svg>
-        );
-        
-        const GPDashboard = () => {
-            const [raceData, setRaceData] = useState([]);
-            const [isLoading, setIsLoading] = useState(true);
-            const [calcMode, setCalcMode] = useState('trimmed');
-            const [trimPercent, setTrimPercent] = useState(10);
-            const [totalVoltasSessao, setTotalVoltasSessao] = useState(0);
-            const [minPorcentagem, setMinPorcentagem] = useState(0);
-            const [consistMode, setConsistMode] = useState('trimmed');   // 🆕 'raw' | 'trimmed'
-
-            useEffect(() => {
-                let isMounted = true;
-                let inFlight = false;
-                const fetchDados = async () => {
-                    if (!isMounted || inFlight) return;
-                    inFlight = true;
-                    try {
-                        const urlParams = new URLSearchParams(window.location.search);
-                        const sessaoId = urlParams.get('sessao');
-                        
-                        let url = '/dados_voltas';
-                        if (sessaoId) {
-                            url = `/dados_voltas/${sessaoId}`;
-                        }
-                        
-                        console.log("Fetching:", url);
-                        const response = await fetch(url, { cache: 'no-store' });
-                        
-                        if (!response.ok) {
-                            throw new Error(`HTTP ${response.status}`);
-                        }
-                        
-                        const dados = await response.json();
-                        console.log("Dados recebidos:", dados);
-                        if (!isMounted) return;
-                        
-                        if (dados.sessao_id != null) {
-                            window.SESSAO_ID = dados.sessao_id;
-                        }
-
-                        if (Array.isArray(dados.pilotos)) {
-                            setTotalVoltasSessao(dados.total_voltas_sessao || 0);
-                            setRaceData(dados.pilotos);
-                        } else if (Array.isArray(dados)) {
-                            const maxVoltas = Math.max(...dados.map(d => d.voltas?.length || 0), 0);
-                            setTotalVoltasSessao(maxVoltas);
-                            setRaceData(dados);
-                        } else {
-                            console.warn("Formato de dados de corrida inválido; mantendo dados atuais.");
-                        }
-                    } catch (error) {
-                        console.error("Erro ao buscar dados:", error);
-                    } finally {
-                        inFlight = false;
-                        if (isMounted) setIsLoading(false);
-                    }
-                };
-
-                fetchDados();
-                
-                const urlParams = new URLSearchParams(window.location.search);
-                const sessaoId = urlParams.get('sessao');
-                
-                let interval;
-                if (!sessaoId) {
-                    interval = setInterval(fetchDados, 2000);
-                }
-                
-                return () => {
-                    isMounted = false;
-                    if (interval) clearInterval(interval);
-                };
-            }, []);
-
-            // ── Média (modo escolhido) ──────────────────────────────────
-            const calcularMedia = {
-                simple: (lapTimes) => {
-                    if (lapTimes.length === 0) return 0;
-                    return lapTimes.reduce((a, b) => a + b, 0) / lapTimes.length;
-                },
-                trimmed: (lapTimes, trimPercent = 10) => {
-                    if (lapTimes.length === 0) return 0;
-                    const sorted = [...lapTimes].sort((a, b) => a - b);
-                    const cutoff = Math.max(1, Math.floor(sorted.length * (1 - trimPercent / 100)));
-                    const trimmed = sorted.slice(0, cutoff);
-                    return trimmed.reduce((a, b) => a + b, 0) / trimmed.length;
-                },
-                median: (lapTimes) => {
-                    if (lapTimes.length === 0) return 0;
-                    const sorted = [...lapTimes].sort((a, b) => a - b);
-                    const mid = Math.floor(sorted.length / 2);
-                    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-                },
-                top5: (lapTimes) => {
-                    if (lapTimes.length === 0) return 0;
-                    const sorted = [...lapTimes].sort((a, b) => a - b);
-                    const top = sorted.slice(0, Math.min(5, sorted.length));
-                    return top.reduce((a, b) => a + b, 0) / top.length;
-                },
-                top10: (lapTimes) => {
-                    if (lapTimes.length === 0) return 0;
-                    const sorted = [...lapTimes].sort((a, b) => a - b);
-                    const top = sorted.slice(0, Math.min(10, sorted.length));
-                    return top.reduce((a, b) => a + b, 0) / top.length;
-                },
-                iqr: (lapTimes) => {
-                    if (lapTimes.length < 4) return calcularMedia.simple(lapTimes);
-                    const sorted = [...lapTimes].sort((a, b) => a - b);
-                    const q1 = Math.floor(sorted.length * 0.25);
-                    const q3 = Math.floor(sorted.length * 0.75);
-                    const middle = sorted.slice(q1, q3);
-                    return middle.reduce((a, b) => a + b, 0) / middle.length;
-                }
-            };
-
-            // ══════════════════════════════════════════════════════════════
-            // 🆕 CÁLCULO DE CONSISTÊNCIA MELHORADO
-            // ──────────────────────────────────────────────────────────────
-            // Usa mediana + MAD (Median Absolute Deviation) pra remover
-            // outliers de forma robusta, depois calcula CV (coef. variação)
-            // nas voltas limpas.
-            //
-            //   • mode='raw'     → CV sobre TODAS as voltas (mostra o caos real)
-            //   • mode='trimmed' → CV sobre voltas limpas (o piloto "puro")
-            //
-            // Score: 100 - CV*15  (CV 0% = 100 · CV ~6.7% = 0)
-            // ══════════════════════════════════════════════════════════════
-            const calcularConsistencia = (lapTimes, mode = 'trimmed') => {
-                if (!lapTimes || lapTimes.length < 3) {
-                    return {
-                        score: 0,
-                        cvPct: 0,
-                        voltasLimpa: 0,
-                        voltasTotal: lapTimes ? lapTimes.length : 0,
-                        insuficiente: true,
-                    };
-                }
-
-                const n = lapTimes.length;
-                const sorted = [...lapTimes].sort((a, b) => a - b);
-
-                // 1) Mediana (robusta a outliers)
-                const median = n % 2
-                    ? sorted[Math.floor(n / 2)]
-                    : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
-
-                // 2) MAD
-                const deviations = sorted.map(t => Math.abs(t - median));
-                const sortedDev  = [...deviations].sort((a, b) => a - b);
-                const mad = n % 2
-                    ? sortedDev[Math.floor(n / 2)]
-                    : (sortedDev[n / 2 - 1] + sortedDev[n / 2]) / 2;
-
-                // 3) Filtra outliers (fator 2.5)
-                let clean;
-                if (mode === 'raw' || mad === 0) {
-                    clean = sorted;
-                } else {
-                    const limiar = 2.5 * mad;
-                    clean = sorted.filter(t => Math.abs(t - median) <= limiar);
-                    if (clean.length < 3) clean = sorted; // fallback
-                }
-
-                // 4) CV amostral (n-1) das voltas limpas
-                const mean     = clean.reduce((a, b) => a + b, 0) / clean.length;
-                const variance = clean.reduce((s, t) => s + (t - mean) ** 2, 0) / Math.max(1, clean.length - 1);
-                const stdDev   = Math.sqrt(variance);
-                const cvPct    = mean > 0 ? (stdDev / mean) * 100 : 0;
-
-                // 5) Score 0-100 · CV 0% = 100, CV ~6.7% = 0
-                const score = Math.max(0, Math.min(100, 100 - cvPct * 15));
-
-                return {
-                    score,
-                    cvPct,
-                    voltasLimpa: clean.length,
-                    voltasTotal: n,
-                    insuficiente: false,
-                };
-            };
-
-            const processRacerData = (racer) => {
-                if (!racer || !racer.voltas) return null;
-
-                const validLaps = racer.voltas.filter(lap => {
-                    if (!lap.tempo_total || lap.tempo_total <= 0) return false;
-                    return lap.tempo_total > 30 && lap.tempo_total < 300;
-                });
-
-                if (validLaps.length < 2) return null;
-
-                const lapTimes = validLaps.map(lap => lap.tempo_total);
-                const bestLap = Math.min(...lapTimes);
-                const worstLap = Math.max(...lapTimes);
-                const totalVoltasPiloto = racer.total_voltas_piloto || racer.voltas.length;
-
-                let racePace;
-                switch (calcMode) {
-                    case 'simple':  racePace = calcularMedia.simple(lapTimes); break;
-                    case 'trimmed': racePace = calcularMedia.trimmed(lapTimes, trimPercent); break;
-                    case 'median':  racePace = calcularMedia.median(lapTimes); break;
-                    case 'top5':    racePace = calcularMedia.top5(lapTimes); break;
-                    case 'top10':   racePace = calcularMedia.top10(lapTimes); break;
-                    case 'iqr':     racePace = calcularMedia.iqr(lapTimes); break;
-                    default:        racePace = calcularMedia.trimmed(lapTimes, trimPercent);
-                }
-
-                // 🆕 Consistência melhorada
-                const consistencia = calcularConsistencia(lapTimes, consistMode);
-
-                return {
-                    nome: racer.nome,
-                    numero: racer.numero,
-                    position: racer.posicao || racer.position,
-                    tyres: racer.pneu_atual || racer.tyres || '?',
-                    bestLap: bestLap,
-                    worstLap: worstLap,
-                    racePace: racePace,
-                    simpleAvg: calcularMedia.simple(lapTimes),
-                    lapCount: validLaps.length,
-                    totalVoltasPiloto: totalVoltasPiloto,
-                    consistencia,                                       // 🆕 objeto
-                    color: `hsl(${(racer.numero || 0) * 37 % 360}, 70%, 50%)`
-                };
-            };
-
-            const minVoltasParaCompletar = totalVoltasSessao > 0 
-                ? Math.floor(totalVoltasSessao * (minPorcentagem / 100))
-                : 0;
-
-            const racers = raceData
-                .map(processRacerData)
-                .filter(r => {
-                    if (r === null) return false;
-                    if (minPorcentagem > 0 && totalVoltasSessao > 0) {
-                        return r.totalVoltasPiloto >= minVoltasParaCompletar;
-                    }
-                    return true;
-                });
-
-            const sortedRacers = [...racers].sort((a, b) => a.racePace - b.racePace);
-            const mostConsistent = racers
-                .filter(r => !r.consistencia.insuficiente)
-                .sort((a, b) => b.consistencia.score - a.consistencia.score)[0] || null;
-
-            const formatTime = (seconds) => {
-                if (!seconds || seconds <= 0) return '--:--.---';
-                const totalMs = Math.round(seconds * 1000);
-                const mins = Math.floor(totalMs / 60000);
-                const secs = ((totalMs % 60000) / 1000).toFixed(3);
-                return `${mins}:${secs.padStart(6, '0')}`;
-            };
-
-            const modeNames = {
-                simple: '📊 Média Simples',
-                trimmed: `🎯 Sem ${trimPercent}% Piores`,
-                median: '📈 Mediana',
-                top5: '🏆 Top 5 Voltas',
-                top10: '🥇 Top 10 Voltas',
-                iqr: '📉 Interquartil (25-75%)'
-            };
-
-            if (isLoading) {
-                return (
-                    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-red-900 to-gray-900 flex items-center justify-center">
-                        <div className="text-center text-white">
-                            <div className="text-6xl mb-4 animate-bounce">🏎️</div>
-                            <h2 className="text-3xl font-bold">Carregando dados...</h2>
-                        </div>
-                    </div>
-                );
-            }
-
-            if (sortedRacers.length === 0) {
-                return (
-                    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-red-900 to-gray-900 flex items-center justify-center">
-                        <div className="text-center text-white">
-                            <Flag className="mx-auto mb-4" size={64} />
-                            <h2 className="text-3xl font-bold mb-4">Aguardando dados da corrida</h2>
-                            <p className="text-xl text-gray-400 mb-4">
-                                {raceData.length > 0 
-                                    ? `Nenhum piloto com ${minPorcentagem}% das voltas` 
-                                    : "Verifique se os dados estão disponíveis"}
-                            </p>
-                            {raceData.length > 0 && (
-                                <button 
-                                    onClick={() => setMinPorcentagem(0)}
-                                    className="bg-green-600 hover:bg-green-500 text-white font-bold py-3 px-6 rounded-lg mb-4"
-                                >
-                                    Mostrar Todos Pilotos
-                                </button>
-                            )}
-                            <br/>
-                            <a href="/" className="mt-6 inline-block bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-6 rounded-lg">
-                                📊 Ver Histórico de Sessões
-                            </a>
-                        </div>
-                    </div>
-                );
-            }
-
-            const maxPace = Math.max(...sortedRacers.map(r => r.racePace));
-
-            // Cor do score de consistência
-            const corConsist = (score) => {
-                if (score >= 90) return '#22c55e';   // verde
-                if (score >= 75) return '#84cc16';   // verde-limão
-                if (score >= 60) return '#eab308';   // amarelo
-                if (score >= 40) return '#f59e0b';   // laranja
-                return '#e10600';                     // vermelho
-            };
-
-            return (
-                <div className="min-h-screen bg-gradient-to-br from-gray-900 via-red-900 to-gray-900 p-4 md:p-8 relative overflow-hidden">
-                    <div className="absolute inset-0 opacity-10">
-                        <div className="absolute inset-0" style={{
-                            backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(255,255,255,.05) 10px, rgba(255,255,255,.05) 20px)'
-                        }}/>
-                    </div>
-
-                    <div className="relative z-10 max-w-7xl mx-auto">
-                        {/* Header */}
-                        <div className="text-center mb-6 md:mb-8">
-                            <h1 className="text-3xl md:text-5xl font-bold text-white mb-2 flex items-center justify-center gap-2 flex-wrap">
-                                <Flag className="text-red-500" size={40} />
-                                <span>Race Pace Analysis</span>
-                                <Flag className="text-green-500" size={40} />
-                            </h1>
-                            <p className="text-base md:text-xl text-gray-300">{modeNames[calcMode]}</p>
-                        </div>
-
-                        {/* Controles */}
-                        <div className="bg-gray-800 bg-opacity-90 rounded-lg p-4 mb-6 flex flex-wrap gap-3 items-center justify-center">
-                            <span className="text-white font-semibold">Modo:</span>
-                            <select
-                                value={calcMode}
-                                onChange={(e) => setCalcMode(e.target.value)}
-                                className="px-3 py-2 rounded-lg bg-gray-700 text-white border border-gray-600 font-semibold"
-                            >
-                                <option value="simple">📊 Média Simples</option>
-                                <option value="trimmed">🎯 Remover Piores</option>
-                                <option value="median">📈 Mediana</option>
-                                <option value="top5">🏆 Top 5 Voltas</option>
-                                <option value="top10">🥇 Top 10 Voltas</option>
-                                <option value="iqr">📉 Interquartil</option>
-                            </select>
-
-                            {calcMode === 'trimmed' && (
-                                <>
-                                    <span className="text-white">Remover:</span>
-                                    <select
-                                        value={trimPercent}
-                                        onChange={(e) => setTrimPercent(Number(e.target.value))}
-                                        className="px-3 py-2 rounded-lg bg-gray-700 text-white border border-gray-600"
-                                    >
-                                        <option value={5}>5% piores</option>
-                                        <option value={10}>10% piores</option>
-                                        <option value={15}>15% piores</option>
-                                        <option value={20}>20% piores</option>
-                                        <option value={25}>25% piores</option>
-                                    </select>
-                                </>
-                            )}
-
-                            {/* 🆕 Modo da consistência */}
-                            <span className="text-white ml-4">📊 Consistência:</span>
-                            <select
-                                value={consistMode}
-                                onChange={(e) => setConsistMode(e.target.value)}
-                                className="px-3 py-2 rounded-lg bg-gray-700 text-purple-300 border border-purple-500 font-semibold"
-                                title="Como a consistência é calculada"
-                            >
-                                <option value="trimmed">🧹 Limpa (remove outliers)</option>
-                                <option value="raw">📊 Crua (todas as voltas)</option>
-                            </select>
-
-                            <span className="text-white ml-4">Filtro:</span>
-                            <select
-                                value={minPorcentagem}
-                                onChange={(e) => setMinPorcentagem(Number(e.target.value))}
-                                className="px-3 py-2 rounded-lg bg-gray-700 text-white border border-green-500"
-                            >
-                                <option value={0}>🏎️ Todos pilotos</option>
-                                <option value={50}>📊 Mín 50% voltas</option>
-                                <option value={75}>📊 Mín 75% voltas</option>
-                                <option value={90}>📊 Mín 90% voltas</option>
-                                <option value={100}>🏁 Só quem completou</option>
-                            </select>
-
-                            <a href="/" className="ml-4 bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-4 rounded-lg">
-                                ← Histórico
-                            </a>
-                        </div>
-
-                        {/* Pódio */}
-                        <div className="grid grid-cols-3 items-end gap-2 md:gap-4 mb-6 md:mb-8 max-w-4xl mx-auto">
-                            {[1, 0, 2].map((sortIdx) => {
-                                if (!sortedRacers[sortIdx]) return <div key={sortIdx}></div>;
-                                const racer = sortedRacers[sortIdx];
-                                const actualPosition = sortIdx;
-                                const heights = ['h-36 md:h-48', 'h-28 md:h-40', 'h-24 md:h-32'];
-                                const colors = [
-                                    'from-yellow-600 to-yellow-400',
-                                    'from-gray-500 to-gray-400', 
-                                    'from-orange-600 to-orange-400'
-                                ];
-                                
-                                return (
-                                    <div key={racer.nome} className="text-center">
-                                        <div className={`${heights[actualPosition]} bg-gradient-to-t ${colors[actualPosition]} rounded-t-lg flex items-center justify-center flex-col shadow-2xl transform hover:scale-105 transition-transform`}>
-                                            <Trophy size={28} className="text-white mb-1" />
-                                            <span className="text-xl md:text-3xl font-bold text-white">P{actualPosition + 1}</span>
-                                            <span className="text-xs md:text-base font-semibold text-white mt-1 px-1 truncate max-w-full">{racer.nome}</span>
-                                            <span className="text-xs md:text-sm text-white">{formatTime(racer.racePace)}</span>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-
-                        {/* Tabela de Race Pace */}
-                        <div className="bg-gray-800 bg-opacity-90 rounded-lg p-4 md:p-6 shadow-2xl backdrop-blur-sm">
-                            <h2 className="text-xl md:text-2xl font-bold text-white mb-4 flex items-center gap-2">
-                                <Zap className="text-yellow-400" />
-                                Ritmo de Corrida - {sortedRacers.length} Pilotos
-                            </h2>
-                            
-                            <div className="space-y-2">
-                                {sortedRacers.map((racer, idx) => {
-                                    const leaderPace = sortedRacers[0].racePace;
-                                    const diff = racer.racePace - leaderPace;
-                                    const barWidth = (racer.racePace / maxPace) * 100;
-                                    const cons = racer.consistencia || { score: 0, cvPct: 0, voltasLimpa: 0, voltasTotal: 0, insuficiente: true };
-                                    const cCor = cons.insuficiente ? '#6b7280' : corConsist(cons.score);
-
-                                    return (
-                                        <div key={racer.nome} className="group">
-                                            <div className="flex items-center gap-2 mb-1 text-xs md:text-sm">
-                                                <span className="font-bold text-white w-6">{idx + 1}.</span>
-                                                <span className="text-white font-semibold flex-1 truncate">{racer.nome}</span>
-                                                <span className="text-gray-400">#{racer.numero}</span>
-                                                <span className="px-2 py-0.5 bg-gray-700 rounded text-white text-xs">{racer.tyres}</span>
-                                                <span className="text-gray-500 text-xs">{racer.lapCount}v</span>
-                                            </div>
-                                            
-                                            <div className="flex items-center gap-2 ml-8">
-                                                <div className="flex-1 bg-gray-700 rounded-full h-5 md:h-6 relative overflow-hidden">
-                                                    <div 
-                                                        className="h-full rounded-full transition-all duration-500 flex items-center justify-end pr-2 group-hover:brightness-125"
-                                                        style={{
-                                                            width: `${barWidth}%`,
-                                                            background: `linear-gradient(to right, ${racer.color}, ${racer.color}cc)`
-                                                        }}
-                                                    >
-                                                        <span className="text-white font-bold text-xs">{formatTime(racer.racePace)}</span>
-                                                    </div>
-                                                </div>
-                                                <div className="flex gap-2 text-xs min-w-[200px] md:min-w-[260px] items-center">
-                                                    <span className={`font-semibold w-14 ${idx === 0 ? 'text-green-400' : 'text-yellow-400'}`}>
-                                                        {idx === 0 ? 'LEADER' : `+${diff.toFixed(3)}`}
-                                                    </span>
-
-                                                    {/* 🆕 Consistência com score + CV */}
-                                                    <div
-                                                        className="flex items-center gap-1 text-xs px-1.5 py-0.5 rounded"
-                                                        style={{
-                                                            background: cCor + '22',
-                                                            border: `1px solid ${cCor}66`,
-                                                        }}
-                                                        title={cons.insuficiente ? 'Consistência insuficiente: são necessárias pelo menos 3 voltas.' : `Consistência: score ${cons.score.toFixed(1)}/100
-CV (coef. variação): ±${cons.cvPct.toFixed(2)}%
-Voltas usadas: ${cons.voltasLimpa}/${cons.voltasTotal}
-Modo: ${consistMode === 'raw' ? 'todas as voltas' : 'voltas limpas (outliers removidos)'}`}
-                                                    >
-                                                        {cons.insuficiente
-                                                            ? <span style={{ color: cCor, fontWeight: 700 }}>—</span>
-                                                            : <>
-                                                                <span style={{ color: cCor, fontWeight: 700 }}>
-                                                                    📊 {cons.score.toFixed(0)}%
-                                                                </span>
-                                                                <span style={{ color: cCor, opacity: 0.75, fontSize: '10px' }}>
-                                                                    ±{cons.cvPct.toFixed(1)}%
-                                                                </span>
-                                                            </>}
-                                                    </div>
-
-                                                    <div className="flex items-center gap-1 text-green-400 text-xs" title="Melhor volta">
-                                                        <Clock size={10} />
-                                                        {formatTime(racer.bestLap)}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </div>
-
-                        {/* Stats */}
-                        <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-4 text-center">
-                            <div className="bg-gray-800 bg-opacity-90 p-3 rounded-lg">
-                                <p className="text-gray-400 text-xs">🏆 Melhor Race Pace</p>
-                                <p className="text-base md:text-xl font-bold text-green-400 truncate">{sortedRacers[0]?.nome}</p>
-                                <p className="text-sm text-white">{formatTime(sortedRacers[0]?.racePace)}</p>
-                            </div>
-                            <div className="bg-gray-800 bg-opacity-90 p-3 rounded-lg">
-                                <p className="text-gray-400 text-xs">⚡ Melhor Volta</p>
-                                <p className="text-base md:text-xl font-bold text-yellow-400">
-                                    {formatTime(Math.min(...racers.map(r => r.bestLap)))}
-                                </p>
-                            </div>
-                            <div className="bg-gray-800 bg-opacity-90 p-3 rounded-lg">
-                                <p className="text-gray-400 text-xs">📊 Mais Consistente</p>
-                                <p className="text-base md:text-xl font-bold text-purple-400 truncate">
-                                    {mostConsistent?.nome || '—'}
-                                </p>
-                                <p className="text-sm text-white">
-                                    {mostConsistent ? `${mostConsistent.consistencia.score.toFixed(1)}%` : '—'}
-                                    {mostConsistent && (
-                                        <span className="text-xs text-purple-300 ml-1">
-                                            (±{mostConsistent.consistencia.cvPct.toFixed(2)}%)
-                                        </span>
-                                    )}
-                                </p>
-                            </div>
-                            <div className="bg-gray-800 bg-opacity-90 p-3 rounded-lg">
-                                <p className="text-gray-400 text-xs">🏁 Voltas da Sessão</p>
-                                <p className="text-base md:text-xl font-bold text-blue-400">{totalVoltasSessao}</p>
-                                <p className="text-sm text-gray-400">{racers.length} pilotos</p>
-                            </div>
-                        </div>
-
-                        {/* Legenda */}
-                        <div className="mt-4 bg-gray-800 bg-opacity-60 rounded-lg p-3">
-                            <p className="text-gray-400 text-xs md:text-sm text-center mb-1">
-                                <span className="text-green-400">🟢 Race Pace</span> = {modeNames[calcMode]} | 
-                                <span className="text-purple-400 ml-2">📊 Consistência</span> = score (0-100) + CV% real | 
-                                <span className="text-yellow-400 ml-2">⚡ Best</span> = Melhor volta
-                            </p>
-                            <p className="text-gray-500 text-[11px] text-center">
-                                💡 <strong className="text-gray-400">Score</strong> = 100 − CV×15 (CV 0% = 100 · CV 6,7% = 0) ·
-                                <strong className="text-gray-400 ml-1">CV</strong> = desvio padrão ÷ média ·
-                                <strong className="text-gray-400 ml-1">Limpa</strong> = remove outliers via mediana + MAD ·
-                                <span className="ml-1 text-purple-300">✅ {consistMode === 'raw' ? 'Modo CRU (todas as voltas)' : 'Modo LIMPO (outliers removidos)'}</span>
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            );
-        };
-
-        function renderApp() {
-            const rootElement = document.getElementById('root');
-            if (rootElement) {
-                const root = ReactDOM.createRoot(rootElement);
-                root.render(<GPDashboard />);
-            }
-        }
-
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', renderApp);
-        } else {
-            renderApp();
-        }
-    </script>
-    {% endraw %}
-
-<!-- ═══════════════════════════════════════════════════════
-     F1 INFO PANEL — 3 ÍCONES (pit stops · bandeiras · danos)
-════════════════════════════════════════════════════════ -->
-<style>
-#f1ip-bar{display:flex;gap:10px;flex-wrap:wrap;padding:10px 16px;background:#0d0f1c;border-top:1px solid #1c1f35;position:fixed;left:0;right:0;bottom:0;z-index:8888;}
-.f1ip-btn{display:flex;align-items:center;gap:7px;padding:7px 15px;border:none;border-radius:7px;cursor:pointer;font-family:'Titillium Web','Rajdhani',sans-serif;font-size:12px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;transition:opacity .15s;color:#fff;}
-.f1ip-btn:hover{opacity:.8;}
-.f1ip-btn.pit{background:#15151e;border:2px solid #e10600;}
-.f1ip-btn.flag{background:#15151e;border:2px solid #f5c518;}
-.f1ip-btn.dmg{background:#15151e;border:2px solid #3b82f6;}
-.f1ip-ov{display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:99999;align-items:center;justify-content:center;}
-.f1ip-ov.open{display:flex;}
-.f1ip-modal{background:#15151e;color:#d8daf0;border-radius:10px;max-width:720px;width:95%;max-height:84vh;overflow-y:auto;padding:24px;position:relative;border-top:4px solid var(--fip-accent,#e10600);font-family:'Titillium Web','Rajdhani',sans-serif;}
-.f1ip-modal h2{font-size:18px;font-weight:900;text-transform:uppercase;margin-bottom:16px;}
-.f1ip-x{position:absolute;top:14px;right:16px;background:none;border:none;color:#888;font-size:22px;cursor:pointer;line-height:1;}
-.f1ip-x:hover{color:#fff;}
-.fipt{width:100%;border-collapse:collapse;font-size:13px;}
-.fipt th{background:#1c1f35;color:#6b6e8a;text-align:left;padding:7px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;}
-.fipt td{padding:7px 10px;border-bottom:1px solid #252840;vertical-align:middle;}
-.fipt tr:last-child td{border:none;}
-.fipt tr:hover td{background:#1c1f35;}
-.fchip{display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;text-transform:uppercase;}
-.fchip.SC{background:#f59e0b;color:#000;}
-.fchip.VSC{background:#f97316;color:#000;}
-.fchip.AMARELA{background:#eab308;color:#000;}
-.fchip.VERMELHA{background:#e10600;color:#fff;}
-.fchip.VERDE{background:#16a34a;color:#fff;}
-.dv{color:#22c55e;font-weight:700;}
-.da{color:#f59e0b;font-weight:700;}
-.dr{color:#e10600;font-weight:700;}
-.dbar{display:inline-block;width:70px;height:7px;border-radius:4px;background:#252840;vertical-align:middle;margin-right:5px;overflow:hidden;}
-.dbf{display:block;height:100%;border-radius:4px;}
-.fempty{color:#6b6e8a;text-align:center;padding:28px;font-style:italic;}
-</style>
-
-<div id="f1ip-bar">
-  <button class="f1ip-btn pit" onclick="f1ip_open('pit')">🏁 Pit Stops</button>
-  <button class="f1ip-btn flag" onclick="f1ip_open('flag')">🚩 Bandeiras</button>
-  <button class="f1ip-btn dmg" onclick="f1ip_open('dmg')">🔧 Danos</button>
-</div>
-
-<!-- Modal Pit -->
-<div class="f1ip-ov" id="f1ip-ov-pit" onclick="if(event.target===this)f1ip_close('pit')">
-  <div class="f1ip-modal" style="--fip-accent:#e10600">
-    <button class="f1ip-x" onclick="f1ip_close('pit')">✕</button>
-    <h2>🏁 Pit Stops</h2>
-    <div id="f1ip-body-pit"><div class="fempty">Carregando...</div></div>
+      <div id="mapSection" class="map-section">
+        <div class="section-bar">
+          <div>
+            <div class="section-title">Mapa da Volta — Domínio por Trecho e Curvas</div>
+            <div class="section-hint">A cor de cada trecho mostra quem foi mais rápido ali; as plaquinhas amarelas marcam T1, T2... no ápice de cada curva.</div>
+          </div>
+        </div>
+        <div id="domWrap" class="dominance-bar-wrap hidden">
+          <div id="domLabels" class="dom-labels"></div>
+          <div id="domTrack" class="dom-track"></div>
+        </div>
+        <div id="mapEmptyWarn" class="state-box warn hidden"></div>
+        <div id="mapShell" class="map-shell">
+          <canvas id="vcMapa"></canvas>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
-<!-- Modal Bandeiras -->
-<div class="f1ip-ov" id="f1ip-ov-flag" onclick="if(event.target===this)f1ip_close('flag')">
-  <div class="f1ip-modal" style="--fip-accent:#f5c518">
-    <button class="f1ip-x" onclick="f1ip_close('flag')">✕</button>
-    <h2>🚩 Bandeiras &amp; Safety Car</h2>
-    <div id="f1ip-body-flag"><div class="fempty">Carregando...</div></div>
-  </div>
-</div>
-
-<!-- Modal Danos -->
-<div class="f1ip-ov" id="f1ip-ov-dmg" onclick="if(event.target===this)f1ip_close('dmg')">
-  <div class="f1ip-modal" style="--fip-accent:#3b82f6">
-    <button class="f1ip-x" onclick="f1ip_close('dmg')">✕</button>
-    <h2>🔧 Danos dos Carros</h2>
-    <div id="f1ip-body-dmg"><div class="fempty">Carregando...</div></div>
-  </div>
-</div>
+<div id="teleTooltip" class="tele-tooltip"></div>
 
 <script>
-(function(){
-  const _cache={};
-  function _sid(){
-    const p=new URLSearchParams(window.location.search);
-    return p.get('sessao')||window.SESSAO_ID||window.currentSessaoId||
-      (typeof sessaoAtual!=='undefined'?sessaoAtual:null)||
-      (typeof sessId!=='undefined'?sessId:null);
-  }
-  function _dbar(v,nivel){
-    const c=nivel==='vermelho'?'#e10600':nivel==='amarelo'?'#f59e0b':'#22c55e';
-    return `<span class="dbar"><span class="dbf" style="width:${Math.min(v,100)}%;background:${c}"></span></span>`;
-  }
-  function _dcell(v,n){return`${_dbar(v,n)}<span class="d${n==='vermelho'?'r':n==='amarelo'?'a':'v'}">${(v||0).toFixed(0)}%</span>`;}
+(async function () {
+  const params = new URLSearchParams(location.search);
+  const sid = params.get('sessao');
+  const statusEl = document.getElementById('vcStatus');
+  const conteudoEl = document.getElementById('vcConteudo');
+  const selectorBox = document.getElementById('selectorBox');
+  const badgeSessao = document.getElementById('badgeSessao');
+  const badgeFormula = document.getElementById('badgeFormula');
+  const badgeDist = document.getElementById('badgeDist');
+  const badgeCurvas = document.getElementById('badgeCurvas');
+  const btnToggleCurvas = document.getElementById('btnToggleCurvas');
+  const btnResetZoom = document.getElementById('btnResetZoom');
+  const btnExportChart = document.getElementById('btnExportChart');
+  const tooltipEl = document.getElementById('teleTooltip');
 
-  function _renderPit(d){
-    const ps=d.pilotos||[];
-    if(!ps.length)return'<div class="fempty">Nenhum dado de pit stop.</div>';
-    const rows=ps.map(p=>{
-      const byLap=new Map();
-      for(const stop of p.pit_stops||[]){
-        const lap=String(stop.volta);
-        if(!byLap.has(lap))byLap.set(lap,stop);
-      }
-      const pits=[...byLap.values()].sort((a,b)=>Number(a.volta)-Number(b.volta));
-      const vs=pits.length?pits.map(x=>`V${x.volta} <small style="color:#888">(${x.pneu_novo||'?'})</small>`).join(' · '):'<span style="color:#6b6e8a">Sem pit</span>';
-      return`<tr><td>${p.posicao||'—'}</td><td style="font-weight:700">${p.nome}</td><td style="text-align:center;font-size:17px;font-weight:900;color:${pits.length>0?'#e10600':'#6b6e8a'}">${pits.length}</td><td>${vs}</td></tr>`;
-    }).join('');
-    return`<table class="fipt"><thead><tr><th>P</th><th>Piloto</th><th>Pits</th><th>Voltas</th></tr></thead><tbody>${rows}</tbody></table>`;
-  }
-  function _renderFlag(d){
-    const bs=d.bandeiras||[];
-    if(d.aviso)return`<div class="fempty">${d.aviso}</div>`;
-    if(!bs.length)return'<div class="fempty">Nenhuma bandeira registrada.</div>';
-    const ico={'SC':'🟡 SC','VSC':'🟠 VSC','AMARELA':'🟡 Amarela','VERMELHA':'🔴 Vermelha'};
-    const res=d.resumo||{};
-    const chips=Object.entries(res).map(([t,n])=>{const tipo=String(t||'').toUpperCase().trim();return`<span class="fchip ${tipo}" style="margin-right:6px">${tipo}: ${n}×</span>`;}).join('');
-    const rows=bs.map(b=>{const tipo=String(b.tipo||'').toUpperCase().trim();return`<tr><td><span class="fchip ${tipo}">${ico[tipo]||tipo}</span></td><td>V${b.volta_inicio}${b.volta_fim?` → V${b.volta_fim}`:''}</td><td style="color:#888;font-size:11px">${b.carro_nome||''}</td></tr>`;}).join('');
-    return`<div style="margin-bottom:12px">${chips}</div><table class="fipt"><thead><tr><th>Tipo</th><th>Voltas</th><th>Carro</th></tr></thead><tbody>${rows}</tbody></table>`;
-  }
-  function _renderDmg(d){
-    const ps=d.pilotos||[];
-    if(!ps.length)return'<div class="fempty">Nenhum dado de dano.</div>';
-    const rows=ps.map(p=>{
-      const dm=p.danos||{};
-      return`<tr>
-        <td style="font-size:11px;color:#888">${p.posicao||'—'}</td>
-        <td style="font-weight:700">${p.nome}</td>
-        <td>${_dcell(dm.asa_esquerda||0,dm.nivel_asa_e||'verde')}</td>
-        <td>${_dcell(dm.asa_direita||0,dm.nivel_asa_d||'verde')}</td>
-        <td>${_dcell(dm.asa_traseira||0,dm.nivel_asa_t||'verde')}</td>
-        <td>${_dcell(dm.assoalho||0,dm.nivel_assoalho||'verde')}</td>
-        <td>${_dcell(dm.difusor||0,dm.nivel_difusor||'verde')}</td>
-        <td class="d${(dm.nivel||'verde')==='vermelho'?'r':(dm.nivel||'verde')==='amarelo'?'a':'v'}" style="font-size:15px;font-weight:900">${(dm.total||0).toFixed(0)}%</td>
-      </tr>`;
-    }).join('');
-    return`<div style="font-size:11px;color:#6b6e8a;margin-bottom:8px">🟢 Verde 0-33% &nbsp; 🟡 Amarelo 34-66% &nbsp; 🔴 Vermelho 67-100%</div>
-    <table class="fipt"><thead><tr><th>P</th><th>Piloto</th><th>Asa Esq</th><th>Asa Dir</th><th>Asa Tras</th><th>Assoalho</th><th>Difusor</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>`;
-  }
-
-  async function _load(type){
-    const sid=_sid();
-    const el=document.getElementById('f1ip-body-'+type);
-    if(!el)return;
-    if(!sid){el.innerHTML='<div class="fempty">Selecione uma sessão primeiro.</div>';return;}
-    const k=type+'_'+sid;
-    if(_cache[k]){el.innerHTML=_cache[k];return;}
-    el.innerHTML='<div class="fempty">⏳ Carregando...</div>';
-    const ep={pit:'/api/pit_stops',flag:'/api/bandeiras',dmg:'/api/danos_carro'};
-    try{
-      const r=await fetch(ep[type]+'/'+sid);
-      const data=await r.json();
-      const fn={pit:_renderPit,flag:_renderFlag,dmg:_renderDmg};
-      const html=fn[type](data);
-      _cache[k]=html;
-      el.innerHTML=html;
-    }catch(e){el.innerHTML=`<div class="fempty">❌ Erro: ${e.message}</div>`;}
-  }
-
-  window.f1ip_open=function(type){
-    document.getElementById('f1ip-ov-'+type).classList.add('open');
-    document.body.style.overflow='hidden';
-    _load(type);
+  const mostrarAviso = (msg) => {
+    statusEl.className = 'state-box warn';
+    statusEl.innerHTML = `<div class="warn-desc">${msg}</div>`;
+    statusEl.classList.remove('hidden');
+    conteudoEl.classList.add('hidden');
   };
-  window.f1ip_close=function(type){
-    document.getElementById('f1ip-ov-'+type).classList.remove('open');
-    document.body.style.overflow='';
-  };
-  document.addEventListener('keydown',function(e){
-    if(e.key==='Escape')['pit','flag','dmg'].forEach(t=>{
-      document.getElementById('f1ip-ov-'+t).classList.remove('open');
-      document.body.style.overflow='';
+
+  if (!sid) {
+    mostrarAviso('Nenhuma sessão informada na URL (parâmetro ?sessao= ausente). Volte e selecione uma corrida.');
+    return;
+  }
+
+  badgeSessao.textContent = `SESSÃO #${sid}`;
+  badgeSessao.classList.remove('hidden');
+
+  const escolhidos = params.get('pilotos') || '';
+  let dados;
+  try {
+    const res = await fetch('/api/melhores_voltas/' + encodeURIComponent(sid) +
+      (escolhidos ? '?pilotos=' + encodeURIComponent(escolhidos) : ''));
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    dados = await res.json();
+  } catch (e) {
+    mostrarAviso('Não foi possível carregar os dados de telemetria desta sessão. Verifique se o servidor está ativo.');
+    return;
+  }
+
+  // Ordena pelo menor tempo para o melhor piloto ser sempre a referência (0.0s no meio do Delta)
+  const pilotos = (dados.pilotos || [])
+    .filter(p => Array.isArray(p.amostras) && p.amostras.length > 10)
+    .map(p => ({
+      ...p,
+      amostras: [...p.amostras]
+        .filter(a => Number.isFinite(Number(a.distancia)))
+        .sort((a, b) => a.distancia - b.distancia),
+    }))
+    .sort((a, b) => (Number(a.tempo) || Infinity) - (Number(b.tempo) || Infinity));
+
+  const cores = ['#ff7a00', '#00e5c3', '#f8fafc', '#ffd400'];
+
+  if (Array.isArray(dados.todos) && dados.todos.length) {
+    selectorBox.classList.remove('hidden');
+    const ativos = new Set(pilotos.map(p => p.id));
+    const corPorId = new Map(pilotos.map((p, i) => [p.id, cores[i % cores.length]]));
+    document.getElementById('selectorCount').textContent = `${ativos.size} / 4 selecionados`;
+
+    document.getElementById('vcEscolha').innerHTML = dados.todos.map(t => {
+      const on = ativos.has(t.id);
+      const col = corPorId.get(t.id) || '#e10600';
+      return `<button class="pilot-btn ${on ? 'active' : ''}" data-id="${t.id}" style="--pcol:${col}">` +
+        `<span class="pilot-dot"></span><span>${t.nome}</span></button>`;
+    }).join('');
+
+    document.querySelectorAll('#vcEscolha button').forEach(btn => {
+      btn.onclick = () => {
+        const id = Number(btn.dataset.id);
+        const sel = new Set(ativos);
+        if (sel.has(id)) sel.delete(id);
+        else if (sel.size < 4) sel.add(id);
+        if (!sel.size) return;
+        location.search = '?sessao=' + encodeURIComponent(sid) + '&pilotos=' + [...sel].join(',');
+      };
     });
+  }
+
+  if (!pilotos.length) {
+    mostrarAviso(
+      'Sem amostras salvas nesta sessão ainda. As amostras da melhor volta são gravadas no banco durante a sessão — sessões anteriores a essa atualização não possuem telemetria. Corra uma sessão nova e volte aqui.'
+    );
+    return;
+  }
+
+  statusEl.classList.add('hidden');
+  conteudoEl.classList.remove('hidden');
+  btnExportChart.classList.remove('hidden');
+
+  if (dados.formula) {
+    badgeFormula.textContent = String(dados.formula).toUpperCase();
+    badgeFormula.classList.remove('hidden');
+  }
+
+  const fmtTempo = (t) => {
+    const num = Number(t);
+    if (!Number.isFinite(num) || num <= 0) return '—';
+    const msTotal = Math.round(num * 1000);
+    const min = Math.floor(msTotal / 60000);
+    const sec = Math.floor((msTotal % 60000) / 1000);
+    const ms = msTotal % 1000;
+    return `${min}:${String(sec).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
+  };
+
+  const fmtDelta = (d) => {
+    if (!Number.isFinite(d)) return '—';
+    const sign = d > 0.0005 ? '+' : (d < -0.0005 ? '-' : '');
+    return `${sign}${Math.abs(d).toFixed(3)}s`;
+  };
+
+  const distMax = Math.max(...pilotos.flatMap(p => p.amostras.map(a => a.distancia)));
+  badgeDist.textContent = `${Math.round(distMax)} m`;
+  badgeDist.classList.remove('hidden');
+
+  // Detecta escalas de acelerador, freio e direção (m_steer)
+  const rawSteer = (a) => {
+    const v = a.direcao ?? a.steer ?? a.m_steer ?? a.volante ?? 0;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const maxAcel = Math.max(...pilotos.flatMap(p => p.amostras.map(a => Number(a.acelerador || 0))));
+  const maxFreio = Math.max(...pilotos.flatMap(p => p.amostras.map(a => Number(a.freio || 0))));
+  const maxSteerAbs = Math.max(...pilotos.flatMap(p => p.amostras.map(a => Math.abs(rawSteer(a)))));
+  const multAcel = maxAcel > 1.5 ? 1 : 100;
+  const multFreio = maxFreio > 1.5 ? 1 : 100;
+  const divSteer = maxSteerAbs > 1.5 ? 100 : 1;
+  const steerVal = (a) => rawSteer(a) / divSteer;
+  const temDirecao = maxSteerAbs > 0.01;
+
+  // Interpolação suave por distância
+  const amostraEm = (p, d) => {
+    const a = p.amostras;
+    if (!a.length) return null;
+    if (d <= a[0].distancia) return { ...a[0], direcao: steerVal(a[0]) };
+    if (d >= a[a.length - 1].distancia) return { ...a[a.length - 1], direcao: steerVal(a[a.length - 1]) };
+    let lo = 0, hi = a.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (a[mid].distancia < d) lo = mid + 1;
+      else hi = mid;
+    }
+    const p1 = a[lo - 1], p2 = a[lo];
+    const span = p2.distancia - p1.distancia;
+    const t = span > 1e-6 ? (d - p1.distancia) / span : 0;
+    const lerp = (k) => (Number(p1[k] || 0) + (Number(p2[k] || 0) - Number(p1[k] || 0)) * t);
+    return {
+      distancia: d,
+      tempo_acumulado: lerp('tempo_acumulado'),
+      velocidade: lerp('velocidade'),
+      acelerador: lerp('acelerador'),
+      freio: lerp('freio'),
+      direcao: steerVal(p1) + (steerVal(p2) - steerVal(p1)) * t,
+      rpm: lerp('rpm'),
+      bateria: lerp('bateria'),
+      marcha: t < 0.5 ? (p1.marcha || 0) : (p2.marcha || 0),
+      drs: t < 0.5 ? (p1.drs ? 1 : 0) : (p2.drs ? 1 : 0),
+      pos_x: lerp('pos_x'),
+      pos_z: lerp('pos_z'),
+    };
+  };
+
+  const tempoEm = (p, d) => amostraEm(p, d).tempo_acumulado;
+
+  // Detecta curvas na melhor volta em 3 passadas:
+  // 1) Freada (>= 10% freio, queda >= 10 km/h)
+  // 2) Curvas rápidas sem freio (mínimo local de velocidade: queda >= 12 km/h antes e retomada >= 8 km/h depois)
+  // 3) Curvas de pé cravado pelo volante (pico local de |direcao| > 0.12, mesmo sem freio e sem queda de velocidade)
+  const detectarCurvas = (amostras) => {
+    if (!amostras || amostras.length < 15) return [];
+    const FREIO_MIN_PCT = 10;
+    const QUEDA_VEL_FREIO = 10;
+    const DIST_MIN_CURVAS = 80;
+    const QUEDA_VEL_RAPIDA = 12;
+    const RETOMADA_VEL_RAPIDA = 8;
+    const JANELA_MIN_LOCAL = 40;
+    const JANELA_EXTREMOS = 160;
+    const STEER_MIN_CURVA = 0.12;
+    const JANELA_STEER_LOCAL = 40;
+
+    // 1ª passada: curvas com freio
+    const curvasFreio = [];
+    let i = 0;
+
+    while (i < amostras.length) {
+      const freioPct = Number(amostras[i].freio || 0) * multFreio;
+      if (freioPct < FREIO_MIN_PCT) {
+        i++;
+        continue;
+      }
+
+      const dIniFreio = amostras[i].distancia;
+      let vEntrada = Number(amostras[i].velocidade || 0);
+      for (let k = i - 1; k >= 0 && (dIniFreio - amostras[k].distancia) <= 100; k--) {
+        const vk = Number(amostras[k].velocidade || 0);
+        if (vk > vEntrada) vEntrada = vk;
+      }
+
+      let j = i;
+      let minIdx = i;
+      let minVel = Number(amostras[i].velocidade || 0);
+      let dUltimoFreio = dIniFreio;
+      let picoFreio = freioPct;
+
+      while (j < amostras.length) {
+        const a = amostras[j];
+        const f = Number(a.freio || 0) * multFreio;
+        const v = Number(a.velocidade || 0);
+        if (f > picoFreio) picoFreio = f;
+        if (f >= 5) dUltimoFreio = a.distancia;
+
+        if (v <= minVel) {
+          minVel = v;
+          minIdx = j;
+        } else if (f < 5 && (v - minVel >= 8 || (a.distancia - dUltimoFreio) > 90)) {
+          break;
+        }
+
+        if ((a.distancia - dIniFreio) > 400) break;
+        j++;
+      }
+
+      const apex = amostras[minIdx];
+      const quedaVel = vEntrada - minVel;
+
+      if (picoFreio >= FREIO_MIN_PCT && quedaVel >= QUEDA_VEL_FREIO && minVel < 325) {
+        const prev = curvasFreio[curvasFreio.length - 1];
+        if (prev && (apex.distancia - prev.distancia) < DIST_MIN_CURVAS) {
+          if (minVel < prev.velocidade) {
+            curvasFreio[curvasFreio.length - 1] = {
+              distancia: apex.distancia,
+              velocidade: minVel,
+              pos_x: apex.pos_x,
+              pos_z: apex.pos_z,
+            };
+          }
+        } else {
+          curvasFreio.push({
+            distancia: apex.distancia,
+            velocidade: minVel,
+            pos_x: apex.pos_x,
+            pos_z: apex.pos_z,
+          });
+        }
+      }
+
+      i = Math.max(j, minIdx + 1);
+    }
+
+    // 2ª passada: curvas rápidas sem olhar freio (mínimo local de velocidade)
+    const curvasRapidas = [];
+    for (let idx = 1; idx < amostras.length - 1; idx++) {
+      const a = amostras[idx];
+      const d = a.distancia;
+      const v = Number(a.velocidade || 0);
+      if (v >= 325) continue;
+
+      let ehMinLocal = true;
+      for (let k = idx - 1; k >= 0 && (d - amostras[k].distancia) <= JANELA_MIN_LOCAL; k--) {
+        if (Number(amostras[k].velocidade || 0) < v) { ehMinLocal = false; break; }
+      }
+      if (!ehMinLocal) continue;
+      for (let k = idx + 1; k < amostras.length && (amostras[k].distancia - d) <= JANELA_MIN_LOCAL; k++) {
+        if (Number(amostras[k].velocidade || 0) < v) { ehMinLocal = false; break; }
+      }
+      if (!ehMinLocal) continue;
+
+      let vAntesMax = v;
+      for (let k = idx - 1; k >= 0 && (d - amostras[k].distancia) <= JANELA_EXTREMOS; k--) {
+        const vk = Number(amostras[k].velocidade || 0);
+        if (vk > vAntesMax) vAntesMax = vk;
+      }
+      if ((vAntesMax - v) < QUEDA_VEL_RAPIDA) continue;
+
+      let vDepoisMax = v;
+      for (let k = idx + 1; k < amostras.length && (amostras[k].distancia - d) <= JANELA_EXTREMOS; k++) {
+        const vk = Number(amostras[k].velocidade || 0);
+        if (vk > vDepoisMax) vDepoisMax = vk;
+      }
+      if ((vDepoisMax - v) < RETOMADA_VEL_RAPIDA) continue;
+
+      const pertoDeFreio = curvasFreio.some(c => Math.abs(c.distancia - d) < DIST_MIN_CURVAS);
+      if (pertoDeFreio) continue;
+
+      const prevRap = curvasRapidas[curvasRapidas.length - 1];
+      if (prevRap && (d - prevRap.distancia) < DIST_MIN_CURVAS) {
+        if (v < prevRap.velocidade) {
+          curvasRapidas[curvasRapidas.length - 1] = {
+            distancia: d,
+            velocidade: v,
+            pos_x: a.pos_x,
+            pos_z: a.pos_z,
+          };
+        }
+      } else {
+        curvasRapidas.push({
+          distancia: d,
+          velocidade: v,
+          pos_x: a.pos_x,
+          pos_z: a.pos_z,
+        });
+      }
+    }
+
+    // 3ª passada: curvas de pé cravado pelo volante (pico local de |direcao| > 0.12)
+    const curvasVolante = [];
+    if (temDirecao) {
+      for (let idx = 1; idx < amostras.length - 1; idx++) {
+        const a = amostras[idx];
+        const d = a.distancia;
+        const s = Math.abs(steerVal(a));
+        if (s <= STEER_MIN_CURVA) continue;
+
+        let ehPicoLocal = true;
+        for (let k = idx - 1; k >= 0 && (d - amostras[k].distancia) <= JANELA_STEER_LOCAL; k--) {
+          if (Math.abs(steerVal(amostras[k])) > s) { ehPicoLocal = false; break; }
+        }
+        if (!ehPicoLocal) continue;
+        for (let k = idx + 1; k < amostras.length && (amostras[k].distancia - d) <= JANELA_STEER_LOCAL; k++) {
+          if (Math.abs(steerVal(amostras[k])) > s) { ehPicoLocal = false; break; }
+        }
+        if (!ehPicoLocal) continue;
+
+        const jaDetectada =
+          curvasFreio.some(c => Math.abs(c.distancia - d) < DIST_MIN_CURVAS) ||
+          curvasRapidas.some(c => Math.abs(c.distancia - d) < DIST_MIN_CURVAS);
+        if (jaDetectada) continue;
+
+        const prevVol = curvasVolante[curvasVolante.length - 1];
+        if (prevVol && (d - prevVol.distancia) < DIST_MIN_CURVAS) {
+          if (s > prevVol.picoSteer) {
+            curvasVolante[curvasVolante.length - 1] = {
+              distancia: d,
+              velocidade: Number(a.velocidade || 0),
+              picoSteer: s,
+              pos_x: a.pos_x,
+              pos_z: a.pos_z,
+            };
+          }
+        } else {
+          curvasVolante.push({
+            distancia: d,
+            velocidade: Number(a.velocidade || 0),
+            picoSteer: s,
+            pos_x: a.pos_x,
+            pos_z: a.pos_z,
+          });
+        }
+      }
+    }
+
+    // Junta as 3 passadas, ordena por distância e renumera T1, T2, T3...
+    return [...curvasFreio, ...curvasRapidas, ...curvasVolante]
+      .sort((a, b) => a.distancia - b.distancia)
+      .map((c, idx) => ({ ...c, nome: `T${idx + 1}` }));
+  };
+
+  const curvas = detectarCurvas(pilotos[0].amostras);
+  if (curvas.length) {
+    badgeCurvas.textContent = `${curvas.length} CURVAS`;
+    badgeCurvas.classList.remove('hidden');
+    btnToggleCurvas.classList.remove('hidden');
+  }
+
+  // Verifica se existem coordenadas X/Z válidas na volta de referência
+  const temCoord = (a) => {
+    const x = Number(a.pos_x);
+    const z = Number(a.pos_z);
+    return Number.isFinite(x) && Number.isFinite(z) && (Math.abs(x) > 1e-4 || Math.abs(z) > 1e-4);
+  };
+  const refTrack = pilotos[0].amostras.filter(temCoord);
+  const temMapa = refTrack.length > 20;
+
+  // Calcula domínio de pista por micro-setores (~35m)
+  const microTrechos = [];
+  const dominioDist = pilotos.map(() => 0);
+
+  if (temMapa) {
+    const PASSO_SETOR = 35;
+    let inicioIdx = 0;
+    for (let i = 1; i < refTrack.length; i++) {
+      const dSpan = refTrack[i].distancia - refTrack[inicioIdx].distancia;
+      const ehUltimo = i === refTrack.length - 1;
+      if (dSpan >= PASSO_SETOR || ehUltimo) {
+        const d0 = refTrack[inicioIdx].distancia;
+        const d1 = refTrack[i].distancia;
+        let vencedor = 0, menorTempo = Infinity;
+        pilotos.forEach((p, pi) => {
+          const dt = tempoEm(p, d1) - tempoEm(p, d0);
+          if (dt < menorTempo) { menorTempo = dt; vencedor = pi; }
+        });
+        const peso = Math.max(0, d1 - d0);
+        dominioDist[vencedor] += peso;
+        microTrechos.push({ startIdx: inicioIdx, endIdx: i, d0, d1, vencedor });
+        inicioIdx = i;
+      }
+    }
+  }
+  const somaDom = dominioDist.reduce((s, v) => s + v, 0) || 1;
+  const dominioPct = dominioDist.map(v => Math.round((v / somaDom) * 100));
+
+  // Cards de resumo dos pilotos
+  const tempoRef = Number(pilotos[0].tempo || 0);
+  document.getElementById('vcLegenda').innerHTML = pilotos.map((p, i) => {
+    const col = cores[i % cores.length];
+    const diff = Number(p.tempo || 0) - tempoRef;
+    const vMax = Math.round(Math.max(...p.amostras.map(a => Number(a.velocidade || 0))));
+    const fullThr = Math.round(
+      (p.amostras.filter(a => (Number(a.acelerador || 0) * multAcel) >= 95).length / p.amostras.length) * 100
+    );
+    const braking = Math.round(
+      (p.amostras.filter(a => (Number(a.freio || 0) * multFreio) >= 5).length / p.amostras.length) * 100
+    );
+    const deltaBadge = i === 0
+      ? `<span class="dc-delta ref">REF</span>`
+      : `<span class="dc-delta ${diff >= 0 ? 'pos' : 'neg'}">${fmtDelta(diff)}</span>`;
+
+    return `
+      <div class="driver-card" style="--pcol:${col}">
+        <div class="dc-top">
+          <div class="dc-name" title="${p.nome}">${p.nome}</div>
+          <span class="dc-lap">LAP ${p.numero_volta ?? '—'}</span>
+        </div>
+        <div class="dc-time-row">
+          <div class="dc-time">${fmtTempo(p.tempo)}</div>
+          ${deltaBadge}
+        </div>
+        <div class="dc-stats">
+          <div class="dc-stat">
+            <span class="dc-stat-lbl">Top Speed</span>
+            <span class="dc-stat-val">${vMax} km/h</span>
+          </div>
+          <div class="dc-stat">
+            <span class="dc-stat-lbl">Pé embaixo</span>
+            <span class="dc-stat-val">${fullThr}%</span>
+          </div>
+          <div class="dc-stat">
+            <span class="dc-stat-lbl">${pilotos.length > 1 && temMapa ? 'Domínio' : 'Freio'}</span>
+            <span class="dc-stat-val">${pilotos.length > 1 && temMapa ? dominioPct[i] + '%' : braking + '%'}</span>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+
+  // Barra de domínio acima do mapa
+  if (pilotos.length > 1 && temMapa) {
+    document.getElementById('domWrap').classList.remove('hidden');
+    document.getElementById('domLabels').innerHTML = pilotos.map((p, i) => `
+      <span class="dom-item" style="color:${cores[i % cores.length]}">
+        <span class="pilot-dot" style="background:${cores[i % cores.length]};box-shadow:0 0 8px ${cores[i % cores.length]}"></span>
+        <span>${p.nome}</span>
+        <span class="dom-pct">${dominioPct[i]}%</span>
+      </span>`).join('');
+    document.getElementById('domTrack').innerHTML = pilotos.map((p, i) =>
+      `<div class="dom-seg" style="width:${(dominioDist[i] / somaDom * 100).toFixed(2)}%;background:${cores[i % cores.length]}"></div>`
+    ).join('');
+  }
+
+  // Limites dinâmicos de velocidade e RPM
+  const maxSpdReal = Math.max(330, ...pilotos.flatMap(p => p.amostras.map(a => Number(a.velocidade || 0))));
+  const maxSpdAxis = Math.ceil((maxSpdReal + 10) / 50) * 50;
+  const spdTicks = [];
+  for (let v = 0; v <= maxSpdAxis; v += 50) if (v === 0 || v >= 100) spdTicks.push(v);
+
+  const maxRpmReal = Math.max(12500, ...pilotos.flatMap(p => p.amostras.map(a => Number(a.rpm || 0))));
+  const maxRpmAxis = Math.ceil((maxRpmReal + 400) / 1000) * 1000;
+  const usaDRS = dados.formula === 'F2' || pilotos.some(p => p.amostras.some(a => a.drs));
+
+  const paineis = [
+    {
+      id: 'speed', titulo: 'SPEED', unidade: 'km/h', altura: 225,
+      min: 0, max: maxSpdAxis, ticks: spdTicks,
+      valor: a => Number(a.velocidade || 0),
+    },
+    {
+      id: 'delta', titulo: `DELTA vs ${pilotos[0].nome}`, unidade: 's', altura: 136,
+      min: null, max: null, ticks: null, valor: null,
+    },
+    {
+      id: 'throttle', titulo: 'THROTTLE', unidade: '%', altura: 112,
+      min: 0, max: 106, ticks: [0, 50, 100],
+      valor: a => Number(a.acelerador || 0) * multAcel,
+    },
+    {
+      id: 'brake', titulo: 'BRAKE', unidade: '%', altura: 92,
+      min: 0, max: 108, ticks: [0, 50, 100],
+      valor: a => Number(a.freio || 0) * multFreio,
+    },
+    {
+      id: 'rpm', titulo: 'RPM', unidade: '', altura: 112,
+      min: 4000, max: maxRpmAxis, ticks: [6000, 9000, 12000].filter(v => v <= maxRpmAxis),
+      valor: a => Number(a.rpm || 0),
+    },
+    {
+      id: 'gear', titulo: 'GEAR', unidade: '', altura: 98,
+      min: 0, max: 8.6, ticks: [1, 3, 5, 7, 8], degrau: true,
+      valor: a => Number(a.marcha || 0),
+    },
+    usaDRS
+      ? {
+          id: 'drs', titulo: 'DRS', unidade: '', altura: 62,
+          min: 0, max: 1.25, ticks: [0, 1], rotulos: ['OFF', 'ON'], degrau: true,
+          valor: a => (a.drs ? 1 : 0),
+        }
+      : {
+          id: 'battery', titulo: 'BATERIA ERS', unidade: '%', altura: 100,
+          min: 0, max: 106, ticks: [0, 50, 100],
+          valor: a => Number(a.bateria || 0),
+        },
+  ];
+
+  // Estado interativo (hover + zoom + curvas)
+  const ui = {
+    viewMin: 0,
+    viewMax: distMax,
+    hoverDist: null,
+    dragStartX: null,
+    dragCurrX: null,
+    showCurvas: true,
+  };
+
+  const cv = document.getElementById('vcCanvas');
+  const ctx = cv.getContext('2d');
+  const mapaCv = document.getElementById('vcMapa');
+  const mctx = mapaCv.getContext('2d');
+
+  const padL = 58, padR = 16, padT = 10, gapP = 10, padB = 34;
+  const totalChartH = padT + paineis.reduce((s, p) => s + p.altura + gapP, 0) - gapP + padB;
+
+  let chartW = 1060;
+  let mapW = 1060, mapH = 540;
+  let mapTransform = null;
+
+  const setupHiDPI = (canvas, cssW, cssH) => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    const c = canvas.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return c;
+  };
+
+  const xOf = (d) => padL + ((d - ui.viewMin) / (ui.viewMax - ui.viewMin || 1)) * (chartW - padL - padR);
+  const distOfX = (px) => {
+    const ratio = (px - padL) / (chartW - padL - padR || 1);
+    return ui.viewMin + Math.max(0, Math.min(1, ratio)) * (ui.viewMax - ui.viewMin);
+  };
+
+  const drawRoundedRect = (c, rx, ry, rw, rh, r) => {
+    c.beginPath();
+    c.moveTo(rx + r, ry);
+    c.arcTo(rx + rw, ry, rx + rw, ry + rh, r);
+    c.arcTo(rx + rw, ry + rh, rx, ry + rh, r);
+    c.arcTo(rx, ry + rh, rx, ry, r);
+    c.arcTo(rx, ry, rx + rw, ry, r);
+    c.closePath();
+  };
+
+  const curvaProxima = (d, tol = 45) => {
+    if (!curvas.length) return null;
+    let melhor = null, menor = tol;
+    for (const c of curvas) {
+      const diff = Math.abs(c.distancia - d);
+      if (diff <= menor) { menor = diff; melhor = c; }
+    }
+    return melhor;
+  };
+
+  const renderChart = () => {
+    ctx.clearRect(0, 0, chartW, totalChartH);
+    const plotW = chartW - padL - padR;
+
+    const spanD = ui.viewMax - ui.viewMin;
+    const stepD = spanD <= 500 ? 50 : spanD <= 1200 ? 100 : spanD <= 2500 ? 250 : 500;
+    const firstD = Math.ceil(ui.viewMin / stepD) * stepD;
+
+    const curvasVisiveis = ui.showCurvas
+      ? curvas.filter(c => c.distancia >= ui.viewMin && c.distancia <= ui.viewMax)
+      : [];
+
+    let topo = padT;
+    paineis.forEach(painel => {
+      let min = painel.min, max = painel.max, ticks = painel.ticks;
+
+      // Eixo Y simétrico em torno de 0.0s para manter o melhor piloto no meio
+      if (painel.id === 'delta') {
+        const gaps = pilotos.slice(1).flatMap(p =>
+          p.amostras
+            .filter(a => a.distancia >= ui.viewMin && a.distancia <= ui.viewMax)
+            .map(a => a.tempo_acumulado - tempoEm(pilotos[0], a.distancia))
+        );
+        const maxAbs = Math.max(0.2, ...gaps.map(g => Math.abs(g)));
+        const rawLimit = maxAbs * 1.15;
+        const passos = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 1.5, 2, 2.5, 5];
+        const step = passos.find(s => s * 2 >= rawLimit) || Math.ceil(rawLimit / 2);
+        const limit = Math.max(rawLimit, step * 1.15);
+
+        min = -limit;
+        max = limit;
+        ticks = [-step * 2, -step, 0, step, step * 2]
+          .filter(v => Math.abs(v) <= limit * 0.94);
+      }
+
+      const yOf = v => topo + painel.altura - ((v - min) / (max - min || 1)) * painel.altura;
+
+      // Fundo do painel
+      drawRoundedRect(ctx, padL, topo, plotW, painel.altura, 6);
+      ctx.fillStyle = '#0d111a';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Clip interno do gráfico
+      ctx.save();
+      drawRoundedRect(ctx, padL, topo, plotW, painel.altura, 6);
+      ctx.clip();
+
+      // Grade vertical de distância
+      ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 4]);
+      for (let d = firstD; d <= ui.viewMax; d += stepD) {
+        const gx = xOf(d);
+        ctx.beginPath();
+        ctx.moveTo(gx, topo);
+        ctx.lineTo(gx, topo + painel.altura);
+        ctx.stroke();
+      }
+
+      // Grade horizontal
+      (ticks || []).forEach((t) => {
+        if (t < min - 1e-6 || t > max + 1e-6) return;
+        const gy = yOf(t);
+        const isZeroDelta = painel.id === 'delta' && Math.abs(t) < 1e-6;
+        ctx.strokeStyle = isZeroDelta ? 'rgba(255,255,255,0.32)' : 'rgba(255,255,255,0.055)';
+        ctx.setLineDash(isZeroDelta ? [5, 4] : [3, 4]);
+        ctx.beginPath();
+        ctx.moveTo(padL, gy);
+        ctx.lineTo(padL + plotW, gy);
+        ctx.stroke();
+      });
+
+      // Linhas tracejadas amarelas das curvas atravessando todas as faixas
+      if (curvasVisiveis.length) {
+        ctx.strokeStyle = 'rgba(255, 212, 0, 0.42)';
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([4, 4]);
+        curvasVisiveis.forEach(c => {
+          const cx = xOf(c.distancia);
+          ctx.beginPath();
+          ctx.moveTo(cx, topo);
+          ctx.lineTo(cx, topo + painel.altura);
+          ctx.stroke();
+        });
+      }
+      ctx.setLineDash([]);
+
+      // Área sutil sob o freio da referência
+      if (painel.id === 'brake') {
+        const p0 = pilotos[0];
+        ctx.beginPath();
+        let started = false;
+        let lastPx = padL;
+        p0.amostras.forEach(a => {
+          if (a.distancia < ui.viewMin - 100 || a.distancia > ui.viewMax + 100) return;
+          const v = Math.max(min, Math.min(max, painel.valor(a)));
+          const px = xOf(a.distancia), py = yOf(v);
+          if (!started) { ctx.moveTo(px, yOf(0)); ctx.lineTo(px, py); started = true; }
+          else ctx.lineTo(px, py);
+          lastPx = px;
+        });
+        if (started) {
+          ctx.lineTo(lastPx, yOf(0));
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+          ctx.fill();
+        }
+      }
+
+      // Curvas de telemetria (de trás pra frente para P1 ficar sempre por cima)
+      for (let i = pilotos.length - 1; i >= 0; i--) {
+        const p = pilotos[i];
+        const col = cores[i % cores.length];
+        ctx.beginPath();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = i === 0 ? 2.1 : 1.7;
+        ctx.lineJoin = 'round';
+        let prevY = null;
+
+        p.amostras.forEach(a => {
+          if (a.distancia < ui.viewMin - 120 || a.distancia > ui.viewMax + 120) return;
+          const rawV = painel.valor
+            ? painel.valor(a)
+            : (i === 0 ? 0 : a.tempo_acumulado - tempoEm(pilotos[0], a.distancia));
+          const px = xOf(a.distancia);
+          const py = yOf(Math.max(min, Math.min(max, rawV)));
+          if (prevY === null) ctx.moveTo(px, py);
+          else if (painel.degrau) { ctx.lineTo(px, prevY); ctx.lineTo(px, py); }
+          else ctx.lineTo(px, py);
+          prevY = py;
+        });
+        ctx.stroke();
+      }
+
+      // Plaquinhas T1, T2... no topo do painel de velocidade
+      if (painel.id === 'speed' && curvasVisiveis.length) {
+        ctx.font = '800 10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        let lastXRow0 = -999;
+        let lastXRow1 = -999;
+        curvasVisiveis.forEach(c => {
+          const cx = xOf(c.distancia);
+          const bw = Math.max(22, ctx.measureText(c.nome).width + 10);
+          const bh = 16;
+          let row = 0;
+          if (cx - lastXRow0 < bw + 3) {
+            row = (cx - lastXRow1 >= bw + 3) ? 1 : 0;
+          }
+          if (row === 0) lastXRow0 = cx;
+          else lastXRow1 = cx;
+
+          const bx = Math.max(padL + 4, Math.min(padL + plotW - bw - 4, cx - bw / 2));
+          const by = topo + 5 + row * (bh + 3);
+          drawRoundedRect(ctx, bx, by, bw, bh, 4);
+          ctx.fillStyle = '#ffd400';
+          ctx.fill();
+          ctx.fillStyle = '#090c14';
+          ctx.fillText(c.nome, bx + bw / 2, by + bh / 2 + 0.5);
+        });
+      }
+
+      // Seleção de zoom (arraste)
+      if (ui.dragStartX !== null && ui.dragCurrX !== null) {
+        const x1 = Math.min(ui.dragStartX, ui.dragCurrX);
+        const x2 = Math.max(ui.dragStartX, ui.dragCurrX);
+        ctx.fillStyle = 'rgba(0, 229, 195, 0.12)';
+        ctx.fillRect(x1, topo, x2 - x1, painel.altura);
+        ctx.strokeStyle = 'rgba(0, 229, 195, 0.7)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x1, topo); ctx.lineTo(x1, topo + painel.altura);
+        ctx.moveTo(x2, topo); ctx.lineTo(x2, topo + painel.altura);
+        ctx.stroke();
+      }
+
+      // Crosshair + pontos destacados no hover
+      if (ui.hoverDist !== null && ui.hoverDist >= ui.viewMin && ui.hoverDist <= ui.viewMax) {
+        const hx = xOf(ui.hoverDist);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(hx, topo);
+        ctx.lineTo(hx, topo + painel.altura);
+        ctx.stroke();
+
+        pilotos.forEach((p, i) => {
+          const samp = amostraEm(p, ui.hoverDist);
+          const rawV = painel.valor
+            ? painel.valor(samp)
+            : (i === 0 ? 0 : samp.tempo_acumulado - tempoEm(pilotos[0], ui.hoverDist));
+          const hy = yOf(Math.max(min, Math.min(max, rawV)));
+          ctx.beginPath();
+          ctx.arc(hx, hy, 3.6, 0, Math.PI * 2);
+          ctx.fillStyle = cores[i % cores.length];
+          ctx.fill();
+          ctx.lineWidth = 1.4;
+          ctx.strokeStyle = '#080a10';
+          ctx.stroke();
+        });
+      }
+
+      // Badge do título do canal (no Speed fica abaixo da faixa de T1..Tn)
+      const badgeTxt = painel.unidade ? `${painel.titulo} (${painel.unidade})` : painel.titulo;
+      ctx.font = '700 10.5px "JetBrains Mono", monospace';
+      const tw = ctx.measureText(badgeTxt).width;
+      const badgeTop = (painel.id === 'speed' && curvasVisiveis.length) ? (topo + 26) : (topo + 7);
+      drawRoundedRect(ctx, padL + 8, badgeTop, tw + 14, 19, 4);
+      ctx.fillStyle = 'rgba(6, 8, 13, 0.84)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#cbd5e1';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeTxt, padL + 15, badgeTop + 9.5);
+
+      // Indicadores de direção no painel Delta
+      if (painel.id === 'delta') {
+        ctx.font = '700 9.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'right';
+        ctx.fillStyle = 'rgba(248, 113, 113, 0.78)';
+        ctx.fillText('+ ATRÁS', padL + plotW - 10, topo + 14);
+        ctx.fillStyle = 'rgba(74, 222, 128, 0.78)';
+        ctx.fillText('- À FRENTE', padL + plotW - 10, topo + painel.altura - 12);
+      }
+
+      ctx.restore();
+
+      // Rótulos do eixo Y (fora do clip)
+      ctx.font = '600 10.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      (ticks || []).forEach((t, idx) => {
+        if (t < min - 1e-6 || t > max + 1e-6) return;
+        const gy = yOf(t);
+        if (gy < topo + 6 || gy > topo + painel.altura - 5) return;
+
+        let lbl = painel.rotulos ? painel.rotulos[idx] : String(t);
+        let fillCol = '#7e8aa4';
+        if (painel.id === 'delta') {
+          if (Math.abs(t) < 1e-6) {
+            lbl = '0.0';
+            fillCol = '#f8fafc';
+          } else {
+            const abs = Math.abs(t);
+            const dec = Math.abs(abs * 10 - Math.round(abs * 10)) > 0.01 ? 2 : 1;
+            lbl = (t > 0 ? '+' : '-') + abs.toFixed(dec);
+          }
+        } else if (painel.id === 'rpm') {
+          lbl = (t / 1000).toFixed(0) + 'k';
+        }
+        ctx.fillStyle = fillCol;
+        ctx.fillText(lbl, padL - 8, gy);
+      });
+
+      topo += painel.altura + gapP;
+    });
+
+    // Eixo X (Distância)
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '600 11px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    const eixoY = topo + 2;
+    for (let d = firstD; d <= ui.viewMax; d += stepD) {
+      const gx = xOf(d);
+      if (gx < padL + 14 || gx > chartW - padR - 14) continue;
+      ctx.fillText(`${Math.round(d)}m`, gx, eixoY);
+    }
+    ctx.fillStyle = '#64748b';
+    ctx.font = '700 10.5px "Titillium Web", sans-serif';
+    ctx.fillText('DISTÂNCIA NA VOLTA', padL + plotW / 2, eixoY + 16);
+  };
+
+  // Renderização do Mapa da Volta (ou aviso em amarelo se não houver coordenadas x/z)
+  const renderMap = () => {
+    const mapShell = document.getElementById('mapShell');
+    const mapEmptyWarn = document.getElementById('mapEmptyWarn');
+
+    if (!temMapa) {
+      mapShell.classList.add('hidden');
+      mapEmptyWarn.innerHTML = `
+        <div class="warn-title">Mapa indisponível nesta sessão (sem coordenadas X/Z nas amostras)</div>
+        <div class="warn-desc">
+          Esta sessão foi salva antes das coordenadas X/Z entrarem nas amostras da melhor volta, então não há traçado para desenhar.
+          O mapa com domínio por trecho e curvas (T1, T2...) aparecerá automaticamente na primeira sessão nova que você correr com o parser atualizado.
+        </div>`;
+      mapEmptyWarn.classList.remove('hidden');
+      return;
+    }
+
+    mapShell.classList.remove('hidden');
+    mapEmptyWarn.classList.add('hidden');
+
+    mctx.clearRect(0, 0, mapW, mapH);
+
+    // Grade sutil de fundo
+    mctx.strokeStyle = 'rgba(255, 255, 255, 0.028)';
+    mctx.lineWidth = 1;
+    for (let gx = 40; gx < mapW; gx += 40) {
+      mctx.beginPath(); mctx.moveTo(gx, 0); mctx.lineTo(gx, mapH); mctx.stroke();
+    }
+    for (let gy = 40; gy < mapH; gy += 40) {
+      mctx.beginPath(); mctx.moveTo(0, gy); mctx.lineTo(mapW, gy); mctx.stroke();
+    }
+
+    const xs = refTrack.map(a => Number(a.pos_x));
+    const zs = refTrack.map(a => Number(a.pos_z));
+    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    const minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    const padMap = 54;
+    const spanX = maxX - minX || 1;
+    const spanZ = maxZ - minZ || 1;
+    const escala = Math.min((mapW - padMap * 2) / spanX, (mapH - padMap * 2) / spanZ);
+    const offX = (mapW - spanX * escala) / 2;
+    const offZ = (mapH - spanZ * escala) / 2;
+    const mx = v => offX + (Number(v) - minX) * escala;
+    const mz = v => offZ + (Number(v) - minZ) * escala;
+    mapTransform = { mx, mz };
+
+    const isJump = (a, b) => Math.hypot(Number(b.pos_x) - Number(a.pos_x), Number(b.pos_z) - Number(a.pos_z)) > 150;
+
+    // 1. Contorno / asfalto externo
+    mctx.beginPath();
+    refTrack.forEach((a, i) => {
+      if (i === 0 || isJump(refTrack[i - 1], a)) mctx.moveTo(mx(a.pos_x), mz(a.pos_z));
+      else mctx.lineTo(mx(a.pos_x), mz(a.pos_z));
+    });
+    mctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    mctx.lineWidth = 16;
+    mctx.lineJoin = 'round';
+    mctx.lineCap = 'round';
+    mctx.stroke();
+
+    mctx.strokeStyle = '#0a0d15';
+    mctx.lineWidth = 12;
+    mctx.stroke();
+
+    const zoomed = ui.viewMin > 1 || ui.viewMax < distMax - 1;
+
+    // 2. Micro-setores coloridos pelo piloto mais rápido
+    microTrechos.forEach(tr => {
+      const col = cores[tr.vencedor % cores.length];
+      const inZoom = !zoomed || (tr.d1 >= ui.viewMin && tr.d0 <= ui.viewMax);
+      mctx.beginPath();
+      for (let i = tr.startIdx; i <= tr.endIdx; i++) {
+        const a = refTrack[i];
+        if (i === tr.startIdx || isJump(refTrack[i - 1], a)) mctx.moveTo(mx(a.pos_x), mz(a.pos_z));
+        else mctx.lineTo(mx(a.pos_x), mz(a.pos_z));
+      }
+      mctx.strokeStyle = col;
+      mctx.globalAlpha = inZoom ? 0.96 : 0.22;
+      mctx.lineWidth = inZoom ? 7.5 : 5;
+      mctx.lineCap = 'round';
+      mctx.lineJoin = 'round';
+      mctx.stroke();
+    });
+    mctx.globalAlpha = 1;
+
+    // 3. Linha de Largada/Chegada + seta de direção
+    const p0 = refTrack[0];
+    const pNext = refTrack[Math.min(5, refTrack.length - 1)];
+    const sx = mx(p0.pos_x), sy = mz(p0.pos_z);
+    const ang = Math.atan2(mz(pNext.pos_z) - sy, mx(pNext.pos_x) - sx);
+
+    mctx.save();
+    mctx.translate(sx, sy);
+    mctx.rotate(ang);
+    for (let k = -2; k <= 1; k++) {
+      mctx.fillStyle = k % 2 === 0 ? '#ffffff' : '#0c0f17';
+      mctx.fillRect(-3, k * 4.5, 6, 4.5);
+    }
+    mctx.beginPath();
+    mctx.moveTo(14, 0);
+    mctx.lineTo(7, -4.5);
+    mctx.lineTo(7, 4.5);
+    mctx.closePath();
+    mctx.fillStyle = '#e10600';
+    mctx.fill();
+    mctx.restore();
+
+    // Label START
+    mctx.font = '800 10.5px "JetBrains Mono", monospace';
+    const startW = mctx.measureText('START').width;
+    const slx = Math.min(mapW - startW - 18, sx + 14);
+    const sly = Math.max(16, sy - 20);
+    drawRoundedRect(mctx, slx - 6, sly - 9, startW + 12, 18, 5);
+    mctx.fillStyle = 'rgba(225, 6, 0, 0.92)';
+    mctx.fill();
+    mctx.fillStyle = '#fff';
+    mctx.textAlign = 'left';
+    mctx.textBaseline = 'middle';
+    mctx.fillText('START', slx, sly);
+
+    // 4. Plaquinhas amarelas T1, T2... posicionadas no lado externo de cada curva
+    if (ui.showCurvas && curvas.length) {
+      mctx.font = '800 10.5px "JetBrains Mono", monospace';
+      const placas = [];
+      const centerX = mapW / 2, centerY = mapH / 2;
+
+      curvas.forEach(c => {
+        const sApex = amostraEm(pilotos[0], c.distancia);
+        if (!sApex || !temCoord(sApex)) return;
+        const ax = mx(sApex.pos_x), ay = mz(sApex.pos_z);
+
+        const sAnt = amostraEm(pilotos[0], Math.max(0, c.distancia - 45));
+        const sDep = amostraEm(pilotos[0], Math.min(distMax, c.distancia + 45));
+        let dx = 0, dy = 0;
+        if (sAnt && sDep && temCoord(sAnt) && temCoord(sDep)) {
+          const midX = (mx(sAnt.pos_x) + mx(sDep.pos_x)) / 2;
+          const midY = (mz(sAnt.pos_z) + mz(sDep.pos_z)) / 2;
+          dx = ax - midX;
+          dy = ay - midY;
+        }
+        let len = Math.hypot(dx, dy);
+        if (len < 2) {
+          dx = ax - centerX;
+          dy = ay - centerY;
+          len = Math.hypot(dx, dy) || 1;
+        }
+        dx /= len;
+        dy /= len;
+
+        const bw = Math.max(24, mctx.measureText(c.nome).width + 11);
+        const bh = 18;
+        const offsetDist = 24;
+        let lx = Math.max(bw / 2 + 8, Math.min(mapW - bw / 2 - 8, ax + dx * offsetDist));
+        let ly = Math.max(bh / 2 + 8, Math.min(mapH - bh / 2 - 8, ay + dy * offsetDist));
+
+        const inZoom = !zoomed || (c.distancia >= ui.viewMin && c.distancia <= ui.viewMax);
+        placas.push({ nome: c.nome, ax, ay, lx, ly, bw, bh, inZoom });
+      });
+
+      // Evita sobreposição entre plaquinhas vizinhas
+      for (let pass = 0; pass < 4; pass++) {
+        for (let a = 0; a < placas.length; a++) {
+          for (let b = a + 1; b < placas.length; b++) {
+            const p1 = placas[a], p2 = placas[b];
+            const ox = (p1.bw + p2.bw) / 2 + 4 - Math.abs(p1.lx - p2.lx);
+            const oy = (p1.bh + p2.bh) / 2 + 4 - Math.abs(p1.ly - p2.ly);
+            if (ox > 0 && oy > 0) {
+              const sxDir = p1.lx <= p2.lx ? -1 : 1;
+              const syDir = p1.ly <= p2.ly ? -1 : 1;
+              if (ox < oy) {
+                p1.lx = Math.max(p1.bw / 2 + 6, Math.min(mapW - p1.bw / 2 - 6, p1.lx + sxDir * ox * 0.55));
+                p2.lx = Math.max(p2.bw / 2 + 6, Math.min(mapW - p2.bw / 2 - 6, p2.lx - sxDir * ox * 0.55));
+              } else {
+                p1.ly = Math.max(p1.bh / 2 + 6, Math.min(mapH - p1.bh / 2 - 6, p1.ly + syDir * oy * 0.55));
+                p2.ly = Math.max(p2.bh / 2 + 6, Math.min(mapH - p2.bh / 2 - 6, p2.ly - syDir * oy * 0.55));
+              }
+            }
+          }
+        }
+      }
+
+      // Desenha ponto do ápice, linha guia e plaquinha amarela
+      mctx.textAlign = 'center';
+      mctx.textBaseline = 'middle';
+      placas.forEach(pl => {
+        mctx.save();
+        mctx.globalAlpha = pl.inZoom ? 1 : 0.25;
+
+        mctx.beginPath();
+        mctx.moveTo(pl.ax, pl.ay);
+        mctx.lineTo(pl.lx, pl.ly);
+        mctx.strokeStyle = 'rgba(255, 212, 0, 0.72)';
+        mctx.lineWidth = 1.3;
+        mctx.stroke();
+
+        mctx.beginPath();
+        mctx.arc(pl.ax, pl.ay, 3, 0, Math.PI * 2);
+        mctx.fillStyle = '#ffd400';
+        mctx.fill();
+        mctx.lineWidth = 1.2;
+        mctx.strokeStyle = '#090c14';
+        mctx.stroke();
+
+        const rx = pl.lx - pl.bw / 2;
+        const ry = pl.ly - pl.bh / 2;
+        drawRoundedRect(mctx, rx, ry, pl.bw, pl.bh, 4);
+        mctx.fillStyle = '#ffd400';
+        mctx.fill();
+        mctx.lineWidth = 1;
+        mctx.strokeStyle = 'rgba(9, 12, 20, 0.85)';
+        mctx.stroke();
+
+        mctx.fillStyle = '#090c14';
+        mctx.fillText(pl.nome, pl.lx, pl.ly + 0.5);
+        mctx.restore();
+      });
+    }
+
+    // 5. Marcador ao vivo sincronizado com o hover
+    if (ui.hoverDist !== null) {
+      const h = amostraEm(pilotos[0], ui.hoverDist);
+      if (h && temCoord(h)) {
+        const hx = mx(h.pos_x), hy = mz(h.pos_z);
+        mctx.beginPath();
+        mctx.arc(hx, hy, 14, 0, Math.PI * 2);
+        mctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+        mctx.fill();
+
+        mctx.beginPath();
+        mctx.arc(hx, hy, 7, 0, Math.PI * 2);
+        mctx.fillStyle = '#ffffff';
+        mctx.fill();
+        mctx.lineWidth = 2.5;
+        mctx.strokeStyle = '#e10600';
+        mctx.stroke();
+
+        const cProx = ui.showCurvas ? curvaProxima(ui.hoverDist, 45) : null;
+        const txt = `${cProx ? cProx.nome + ' · ' : ''}${Math.round(ui.hoverDist)}m · ${Math.round(h.velocidade)} km/h`;
+        mctx.font = '700 11px "JetBrains Mono", monospace';
+        const bw = mctx.measureText(txt).width + 14;
+        const bx = Math.min(mapW - bw - 10, Math.max(10, hx + 14));
+        const by = Math.max(12, hy - 26);
+        drawRoundedRect(mctx, bx, by, bw, 22, 5);
+        mctx.fillStyle = 'rgba(9, 12, 20, 0.92)';
+        mctx.fill();
+        mctx.strokeStyle = 'rgba(255,255,255,0.22)';
+        mctx.lineWidth = 1;
+        mctx.stroke();
+        mctx.fillStyle = '#fff';
+        mctx.textAlign = 'left';
+        mctx.textBaseline = 'middle';
+        mctx.fillText(txt, bx + 7, by + 11);
+      }
+    }
+  };
+
+  // Tooltip dinâmica
+  const updateTooltip = (clientX, clientY) => {
+    if (ui.hoverDist === null) {
+      tooltipEl.classList.remove('show');
+      return;
+    }
+    const d = ui.hoverDist;
+    const t0 = tempoEm(pilotos[0], d);
+    const cProx = ui.showCurvas ? curvaProxima(d, 45) : null;
+    const rows = pilotos.map((p, i) => {
+      const s = amostraEm(p, d);
+      const col = cores[i % cores.length];
+      const delta = i === 0 ? 0 : (s.tempo_acumulado - t0);
+      const thr = Math.round(Number(s.acelerador || 0) * multAcel);
+      const brk = Math.round(Number(s.freio || 0) * multFreio);
+      const stPct = Math.round(Number(s.direcao || 0) * 100);
+      const stTxt = temDirecao ? ` · Vol:${stPct > 0 ? '+' : ''}${stPct}%` : '';
+      const extra = usaDRS
+        ? `DRS ${s.drs ? 'ON' : 'OFF'}`
+        : `ERS ${Math.round(s.bateria || 0)}%`;
+      const deltaStr = i === 0 ? 'REF' : fmtDelta(delta);
+      const deltaCol = i === 0 ? '#00e5c3' : (delta > 0 ? '#f87171' : '#4ade80');
+      return `
+        <div class="tt-row">
+          <span class="tt-dot" style="background:${col}"></span>
+          <div>
+            <div class="tt-driver">${p.nome}</div>
+            <div class="tt-sub">G${Math.round(s.marcha)} · ${Math.round(s.rpm)} rpm · T:${thr}% B:${brk}%${stTxt} · ${extra}</div>
+          </div>
+          <div class="tt-speed">
+            ${Math.round(s.velocidade)} <span style="font-size:10px;color:#94a3b8">km/h</span>
+            <span class="tt-delta" style="color:${deltaCol}">${deltaStr}</span>
+          </div>
+        </div>`;
+    }).join('');
+
+    tooltipEl.innerHTML = `
+      <div class="tt-head">
+        <span>DISTÂNCIA${cProx ? `<span class="tt-turn-tag">${cProx.nome}</span>` : ''}</span>
+        <span style="color:#fff">${Math.round(d)} m</span>
+      </div>
+      ${rows}`;
+    tooltipEl.classList.add('show');
+
+    const pad = 16;
+    const rect = tooltipEl.getBoundingClientRect();
+    let tx = clientX + pad;
+    let ty = clientY - rect.height / 2;
+    if (tx + rect.width > window.innerWidth - 10) tx = clientX - rect.width - pad;
+    if (ty < 10) ty = 10;
+    if (ty + rect.height > window.innerHeight - 10) ty = window.innerHeight - rect.height - 10;
+    tooltipEl.style.left = tx + 'px';
+    tooltipEl.style.top = ty + 'px';
+  };
+
+  const renderAll = () => {
+    renderChart();
+    renderMap();
+  };
+
+  const resizeAndRender = () => {
+    chartW = Math.max(320, cv.parentElement.clientWidth - 12);
+    setupHiDPI(cv, chartW, totalChartH);
+
+    if (temMapa) {
+      mapW = Math.max(320, mapaCv.parentElement.clientWidth);
+      mapH = Math.min(580, Math.max(360, Math.round(mapW * 0.54)));
+      setupHiDPI(mapaCv, mapW, mapH);
+    }
+
+    renderAll();
+  };
+
+  btnToggleCurvas.onclick = () => {
+    ui.showCurvas = !ui.showCurvas;
+    btnToggleCurvas.textContent = `Curvas: ${ui.showCurvas ? 'ON' : 'OFF'}`;
+    btnToggleCurvas.classList.toggle('turn-on', ui.showCurvas);
+    renderAll();
+  };
+
+  const setZoom = (dMin, dMax) => {
+    ui.viewMin = Math.max(0, Math.min(dMin, dMax));
+    ui.viewMax = Math.min(distMax, Math.max(dMin, dMax));
+    const isZoomed = ui.viewMin > 1 || ui.viewMax < distMax - 1;
+    btnResetZoom.classList.toggle('hidden', !isZoomed);
+    document.getElementById('zoomHint').textContent = isZoomed
+      ? `Zoom ativo: ${Math.round(ui.viewMin)}m – ${Math.round(ui.viewMax)}m · Clique duplo para resetar`
+      : 'Passe o mouse para inspecionar · Arraste no gráfico para dar zoom';
+    renderAll();
+  };
+
+  btnResetZoom.onclick = () => setZoom(0, distMax);
+
+  cv.addEventListener('mousedown', (e) => {
+    const r = cv.getBoundingClientRect();
+    const lx = e.clientX - r.left;
+    if (lx < padL || lx > chartW - padR) return;
+    ui.dragStartX = lx;
+    ui.dragCurrX = lx;
   });
-})();
-</script>
-<!-- ═══════════════════════════════ FIM F1 INFO PANEL ═══════════════════════════════ -->
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-
-<style>
-#insta-btn {
-  position: fixed;
-  bottom: 78px;
-  right: 22px;
-  z-index: 99999;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  font-family: 'Rajdhani', 'Segoe UI', sans-serif;
-}
-#insta-main-btn {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  background: linear-gradient(135deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888);
-  color: #fff;
-  border: none;
-  border-radius: 50px;
-  padding: 11px 20px;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  cursor: pointer;
-  box-shadow: 0 4px 20px rgba(220,39,67,0.5);
-  transition: transform .15s, box-shadow .15s;
-}
-#insta-main-btn:hover { transform: scale(1.05); box-shadow: 0 6px 28px rgba(220,39,67,0.7); }
-#insta-main-btn svg { flex-shrink: 0; }
-#insta-formats {
-  display: none;
-  flex-direction: column;
-  gap: 6px;
-  background: rgba(10,12,20,0.95);
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: 10px;
-  padding: 10px;
-  backdrop-filter: blur(10px);
-}
-#insta-formats.open { display: flex; }
-.insta-fmt-btn {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: rgba(255,255,255,0.06);
-  border: 1px solid rgba(255,255,255,0.1);
-  border-radius: 7px;
-  padding: 8px 14px;
-  color: #eee;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background .15s;
-  white-space: nowrap;
-  font-family: inherit;
-}
-.insta-fmt-btn:hover { background: rgba(255,255,255,0.14); }
-.insta-fmt-icon {
-  width: 28px; height: 28px;
-  border: 2px solid rgba(255,255,255,0.4);
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0;
-  flex-shrink: 0;
-  color: rgba(255,255,255,0.7);
-}
-#insta-overlay {
-  display: none;
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.75);
-  z-index: 999998;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 14px;
-}
-#insta-overlay.show { display: flex; }
-#insta-overlay-msg {
-  color: #fff;
-  font-family: 'Rajdhani','Segoe UI',sans-serif;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-}
-#insta-spinner {
-  width: 40px; height: 40px;
-  border: 4px solid rgba(255,255,255,0.2);
-  border-top-color: #e10600;
-  border-radius: 50%;
-  animation: insta-spin .7s linear infinite;
-}
-@keyframes insta-spin { to { transform: rotate(360deg); } }
-</style>
-
-<div id="insta-btn">
-  <div id="insta-formats">
-    <button class="insta-fmt-btn" onclick="instaCap(1080,1080,'quadrado')">
-      <div class="insta-fmt-icon">1:1</div>
-      Quadrado · 1080×1080
-    </button>
-    <button class="insta-fmt-btn" onclick="instaCap(1080,1350,'retrato')">
-      <div class="insta-fmt-icon" style="width:24px;height:28px;">4:5</div>
-      Retrato · 1080×1350
-    </button>
-    <button class="insta-fmt-btn" onclick="instaCap(1080,566,'paisagem')">
-      <div class="insta-fmt-icon" style="width:32px;height:20px;">1.9:1</div>
-      Paisagem · 1080×566
-    </button>
-  </div>
-  <button id="insta-main-btn" onclick="document.getElementById('insta-formats').classList.toggle('open')">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-      <rect x="2" y="2" width="20" height="20" rx="5" ry="5"/>
-      <circle cx="12" cy="12" r="4"/>
-      <circle cx="17.5" cy="6.5" r="1.2" fill="currentColor" stroke="none"/>
-    </svg>
-    INSTA
-  </button>
-</div>
-
-<div id="insta-overlay">
-  <div id="insta-spinner"></div>
-  <div id="insta-overlay-msg">Gerando imagem...</div>
-</div>
-
-<script>
-(function() {
-  document.addEventListener('click', function(e) {
-    const btn = document.getElementById('insta-btn');
-    if (btn && !btn.contains(e.target)) {
-      document.getElementById('insta-formats').classList.remove('open');
+  window.addEventListener('mouseup', () => {
+    if (ui.dragStartX !== null && ui.dragCurrX !== null) {
+      if (Math.abs(ui.dragCurrX - ui.dragStartX) > 18) {
+        const d1 = distOfX(ui.dragStartX);
+        const d2 = distOfX(ui.dragCurrX);
+        if (Math.abs(d2 - d1) >= 60) setZoom(d1, d2);
+      }
+      ui.dragStartX = null;
+      ui.dragCurrX = null;
+      renderChart();
     }
   });
-})();
 
-async function instaCap(outW, outH, label) {
-  document.getElementById('insta-formats').classList.remove('open');
-  const overlay = document.getElementById('insta-overlay');
-  const msg     = document.getElementById('insta-overlay-msg');
-  overlay.classList.add('show');
-  msg.textContent = 'Capturando tela...';
+  cv.addEventListener('mousemove', (e) => {
+    const r = cv.getBoundingClientRect();
+    const lx = e.clientX - r.left;
+    if (ui.dragStartX !== null) {
+      ui.dragCurrX = Math.max(padL, Math.min(chartW - padR, lx));
+    }
+    if (lx >= padL && lx <= chartW - padR) {
+      ui.hoverDist = distOfX(lx);
+      updateTooltip(e.clientX, e.clientY);
+    } else {
+      ui.hoverDist = null;
+      tooltipEl.classList.remove('show');
+    }
+    renderAll();
+  });
 
-  const fab = document.getElementById('insta-btn');
-  fab.style.display = 'none';
+  cv.addEventListener('mouseleave', () => {
+    if (ui.dragStartX === null) {
+      ui.hoverDist = null;
+      tooltipEl.classList.remove('show');
+      renderAll();
+    }
+  });
 
-  try {
-    msg.textContent = 'Renderizando...';
-    const captureScale = 2;
+  cv.addEventListener('dblclick', () => setZoom(0, distMax));
 
-    const canvas = await html2canvas(document.body, {
-      useCORS: true,
-      allowTaint: true,
-      scale: captureScale,
-      backgroundColor: getComputedStyle(document.body).backgroundColor || '#111827',
-      logging: false,
-      removeContainer: true,
-      imageTimeout: 0,
-      letterRendering: true,
-      ignoreElements: (el) => el.id === 'insta-overlay' || el.id === 'insta-btn' || el.id === 'f1ip-bar',
-    });
+  mapaCv.addEventListener('mousemove', (e) => {
+    if (!temMapa || !mapTransform) return;
+    const r = mapaCv.getBoundingClientRect();
+    const lx = e.clientX - r.left;
+    const ly = e.clientY - r.top;
+    let bestD = null, bestDistPx = 38;
+    for (let i = 0; i < refTrack.length; i++) {
+      const a = refTrack[i];
+      const dp = Math.hypot(mapTransform.mx(a.pos_x) - lx, mapTransform.mz(a.pos_z) - ly);
+      if (dp < bestDistPx) { bestDistPx = dp; bestD = a.distancia; }
+    }
+    ui.hoverDist = bestD;
+    if (bestD !== null) updateTooltip(e.clientX, e.clientY);
+    else tooltipEl.classList.remove('show');
+    renderAll();
+  });
 
-    msg.textContent = 'Formatando para Instagram...';
+  mapaCv.addEventListener('mouseleave', () => {
+    ui.hoverDist = null;
+    tooltipEl.classList.remove('show');
+    renderAll();
+  });
 
-    const pixelRatio = 2;
-    const out = document.createElement('canvas');
-    out.width  = outW * pixelRatio;
-    out.height = outH * pixelRatio;
-    const ctx = out.getContext('2d');
-    ctx.imageSmoothingEnabled  = true;
-    ctx.imageSmoothingQuality  = 'high';
-
-    ctx.fillStyle = getComputedStyle(document.body).backgroundColor || '#111827';
-    ctx.fillRect(0, 0, out.width, out.height);
-
-    const srcW = canvas.width;
-    const srcH = canvas.height;
-    const fit  = Math.min((out.width * 0.96) / srcW, (out.height * 0.96) / srcH);
-    const dw   = srcW * fit;
-    const dh   = srcH * fit;
-    const dx   = (out.width  - dw) / 2;
-    const dy   = (out.height - dh) / 2;
-
-    ctx.drawImage(canvas, dx, dy, dw, dh);
-
-    ctx.fillStyle = 'rgba(255,255,255,0.25)';
-    ctx.font = `bold ${18 * pixelRatio}px sans-serif`;
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText('F1 Telemetry', out.width - 14 * pixelRatio, out.height - 10 * pixelRatio);
-
-    msg.textContent = 'Salvando...';
+  btnExportChart.onclick = () => {
+    const prevHover = ui.hoverDist;
+    ui.hoverDist = null;
+    renderAll();
     const link = document.createElement('a');
-    const ts   = new Date().toISOString().slice(0,19).replace(/[:T]/g, '-');
-    link.download = `f1-${label}-${ts}.png`;
-    link.href = out.toDataURL('image/png');
+    link.download = `telemetria_sessao_${sid}.png`;
+    link.href = cv.toDataURL('image/png');
     link.click();
+    ui.hoverDist = prevHover;
+    renderAll();
+  };
 
-    msg.textContent = '✓ Salvo!';
-    await new Promise(r => setTimeout(r, 800));
-  } catch(err) {
-    console.error(err);
-    msg.textContent = 'Erro: ' + err.message;
-    await new Promise(r => setTimeout(r, 2000));
-  }
-
-  fab.style.display = 'flex';
-  overlay.classList.remove('show');
-}
+  window.addEventListener('resize', resizeAndRender);
+  resizeAndRender();
+})();
 </script>
-
 </body>
 </html>

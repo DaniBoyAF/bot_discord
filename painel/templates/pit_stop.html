@@ -148,7 +148,7 @@
         .tyre-supersoft { background: linear-gradient(135deg, #FF00FF 0%, #FF66FF 100%); }
         .tyre-soft { background: linear-gradient(135deg, #E10600 0%, #FF4444 100%); }
         .tyre-medium { background: linear-gradient(135deg, #FFC906 0%, #FFE066 100%); }
-        .tyre-hard { background: linear-gradient(135deg, #EBEBEB 0%, #FFFFFF 100%); border: 2px solid #666; }
+        .tyre-hard { background: linear-gradient(135deg, #4b5563 0%, #374151 100%); border: 2px solid #9ca3af; }
         .tyre-inter { background: linear-gradient(135deg, #43B02A 0%, #7ED957 100%); }
         .tyre-wet { background: linear-gradient(135deg, #0072C6 0%, #4AA8FF 100%); }
         
@@ -808,7 +808,7 @@
                 if (c.includes('SUPER')) return { bg: '#FF00FF', light: '#FF66FF' };
                 if (c.includes('SOFT') || c.includes('MACIO')) return { bg: '#E10600', light: '#FF4444' };
                 if (c.includes('MEDIUM') || c.includes('MEDIO')) return { bg: '#FFC906', light: '#FFE066' };
-                if (c.includes('HARD') || c.includes('DURO')) return { bg: '#EBEBEB', light: '#FFFFFF', border: '#666666' };
+                if (c.includes('HARD') || c.includes('DURO')) return { bg: '#4b5563', light: '#6b7280', border: '#9ca3af' };
                 if (c.includes('INTER')) return { bg: '#43B02A', light: '#7ED957' };
                 if (c.includes('WET') || c.includes('MOLHADO') || c.includes('CHUVA')) return { bg: '#0072C6', light: '#4AA8FF' };
 
@@ -1091,58 +1091,6 @@
                         ctx.fillText(isVSC ? 'VSC' : 'SC', b.centerX, iconY + 1);
                     });
 
-                    if (pv.length >= 2) {
-                        const degColor = '#ff8c00';
-
-                        ctx.beginPath();
-                        ctx.strokeStyle = degColor;
-                        ctx.lineWidth = 2;
-                        ctx.globalAlpha = 0.9;
-
-                        pv.forEach((v, i) => {
-                            const lap = v.numero_volta || (stIni + i);
-                            const x = padding.left + ((lap - stIni) / stLapSpan) * chartWidth;
-                            const deg = Math.max(0, Math.min(100, Number(v.desgaste_medio) || 0));
-                            const y = padding.top + ((100 - deg) / 100) * chartHeight;
-
-                            if (i === 0) ctx.moveTo(x, y);
-                            else ctx.lineTo(x, y);
-                        });
-                        ctx.stroke();
-
-                        pv.forEach((v, i) => {
-                            const lap = v.numero_volta || (stIni + i);
-                            const x = padding.left + ((lap - stIni) / stLapSpan) * chartWidth;
-                            const deg = Math.max(0, Math.min(100, Number(v.desgaste_medio) || 0));
-                            const y = padding.top + ((100 - deg) / 100) * chartHeight;
-
-                            ctx.beginPath();
-                            ctx.arc(x, y + 0.5, 3.5, 0, Math.PI * 2);
-                            ctx.fillStyle = 'rgba(0,0,0,0.2)';
-                            ctx.fill();
-
-                            ctx.beginPath();
-                            ctx.arc(x, y, 3, 0, Math.PI * 2);
-                            ctx.fillStyle = degColor;
-                            ctx.fill();
-                            ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-                            ctx.lineWidth = 1;
-                            ctx.stroke();
-                        });
-
-                        ctx.globalAlpha = 1;
-
-                        ctx.fillStyle = degColor;
-                        ctx.font = 'bold 9px Titillium Web';
-                        ctx.textAlign = 'right';
-                        ctx.fillText('🔥 DESGASTE', padding.left + chartWidth - 2, padding.top + 10);
-
-                        ctx.fillStyle = 'rgba(255,140,0,0.55)';
-                        ctx.font = 'bold 8px Titillium Web';
-                        ctx.textAlign = 'left';
-                        ctx.fillText('100%', padding.left + chartWidth + 1, padding.top + 8);
-                        ctx.fillText('0%',   padding.left + chartWidth + 1, padding.top + chartHeight);
-                    }
 
                     ctx.fillStyle = '#666';
                     ctx.font = '10px Titillium Web';
@@ -1373,6 +1321,70 @@
                 );
             }, []);
 
+
+            // Trechos intercalados: corta a corrida onde QUALQUER um dos dois
+            // parou. Se um fez parada a mais, o stint novo dele e comparado
+            // contra o resto do stint do outro, nas mesmas voltas.
+            const TrechosIntercalados = ({ driver1, driver2 }) => {
+                const cortes = new Set([1]);
+                [driver1, driver2].forEach(d => (d.stints || []).forEach(s => {
+                    if (s.volta_inicio) cortes.add(s.volta_inicio);
+                    if (s.volta_fim) cortes.add(s.volta_fim + 1);
+                }));
+                const pontos = [...cortes].sort((a, b) => a - b);
+                const trechos = [];
+                for (let i = 0; i < pontos.length - 1; i++) {
+                    const ini = pontos[i], fim = pontos[i + 1] - 1;
+                    if (fim < ini) continue;
+                    const lado = (d) => {
+                        const idx = (d.stints || []).findIndex(s =>
+                            ini >= s.volta_inicio && ini <= s.volta_fim);
+                        if (idx < 0) return null;
+                        const s = d.stints[idx];
+                        const tempos = (s.tempos || []).filter((t, j) =>
+                            s.temposVoltas[j] >= ini && s.temposVoltas[j] <= fim);
+                        if (!tempos.length) return null;
+                        return {
+                            stint: idx + 1,
+                            pneu: s.tipo_pneu,
+                            avg: tempos.reduce((a, b) => a + b, 0) / tempos.length,
+                            laps: tempos.length,
+                        };
+                    };
+                    const a = lado(driver1), b = lado(driver2);
+                    if (a && b) trechos.push({ ini, fim, a, b });
+                }
+                if (!trechos.length) return (
+                    <div className="comparison-panel" style={{ marginTop: '20px' }}>
+                        <h3>🔀 Trechos intercalados</h3>
+                        <div style={{ color:'#f59e0b', fontSize:'12px' }}>
+                            Nenhum trecho comum encontrado. Stints: {driver1.nome} {(driver1.stints||[]).map(s=>`V${s.volta_inicio}-${s.volta_fim}`).join(', ')} · {driver2.nome} {(driver2.stints||[]).map(s=>`V${s.volta_inicio}-${s.volta_fim}`).join(', ')}
+                        </div>
+                    </div>
+                );
+                return (
+                    <div className="comparison-panel" style={{ marginTop: '20px' }}>
+                        <h3>🔀 Trechos intercalados — mesmas voltas, stint contra stint</h3>
+                        {trechos.map((t, i) => {
+                            const delta = t.b.avg - t.a.avg;
+                            return (
+                                <div key={i} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'8px 4px', borderBottom:'1px solid #222', fontSize:'13px' }}>
+                                    <span style={{ color:'#7dd3fc', fontWeight:700, minWidth:'90px' }}>V{t.ini}–V{t.fim}</span>
+                                    <span>{driver1.nome} · Stint {t.a.stint} ({t.a.pneu}) · <strong>{formatTime(t.a.avg)}</strong> · {t.a.laps}v</span>
+                                    <span style={{ fontWeight:800, color: delta > 0 ? '#00d27f' : delta < 0 ? '#e10600' : '#aaa' }}>
+                                        {delta >= 0 ? '+' : ''}{delta.toFixed(3)}s
+                                    </span>
+                                    <span>{driver2.nome} · Stint {t.b.stint} ({t.b.pneu}) · <strong>{formatTime(t.b.avg)}</strong> · {t.b.laps}v</span>
+                                </div>
+                            );
+                        })}
+                        <div style={{ color:'#888', fontSize:'11px', marginTop:'8px' }}>
+                            Delta positivo = {driver1.nome} mais rápido no trecho. Cada trecho usa só as voltas úteis daquelas voltas, pros dois.
+                        </div>
+                    </div>
+                );
+            };
+
             const ComparisonView = React.useMemo(() => ({ data, compareDrivers, stats, toggleCompareDriver }) => {
                 const driver1Data = data.pilotos.find(p => p.nome === compareDrivers[0]);
                 const driver2Data = data.pilotos.find(p => p.nome === compareDrivers[1]);
@@ -1441,7 +1453,7 @@
                                                         className="tyre-badge"
                                                         style={{
                                                             background: getTyreColor(stint.tipo_pneu).bg,
-                                                            color: stint.tipo_pneu?.toLowerCase().includes('hard') ? '#333' : 'white'
+                                                            color: 'white'
                                                         }}
                                                     >
                                                         <div
@@ -1498,6 +1510,7 @@
                             ))}
                         </div>
 
+                        <TrechosIntercalados driver1={driver1Data} driver2={driver2Data} />
                         {stats && (
                             <div className="comparison-panel" style={{ marginTop: '20px' }}>
                                 <div className="comparison-stats" style={{ borderTop:'none', marginTop:0, paddingTop:0 }}>

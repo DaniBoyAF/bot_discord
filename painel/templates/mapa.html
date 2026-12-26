@@ -1136,6 +1136,8 @@ const _posRender = new Map();
 const _posTarget = new Map();
 const _posLastSample = new Map();
 const _posJumpCandidate = new Map();
+const _posSamples = new Map(); // historico curto p/ interpolar sem saltos
+const ATRASO_RENDER_MS = 120; // desenha 120ms atras: sempre ha amostra dos dois lados
 
 function _distanciaPermitida(speedA, speedB, dt) {
   const velocidade = Math.max(20, Number(speedA) || 0, Number(speedB) || 0);
@@ -1147,6 +1149,7 @@ function _resetInterpolacao() {
   _posTarget.clear();
   _posLastSample.clear();
   _posJumpCandidate.clear();
+  _posSamples.clear();
   _ultimoFeed = 0;
   _interpMs = 100;
 }
@@ -1191,6 +1194,7 @@ function _feedInterpolacao(pilotos) {
         _posJumpCandidate.delete(p.nome);
         _posLastSample.set(p.nome, { x: p.x, z: p.z, speed, t: now });
         _posTarget.delete(p.nome);
+        _posSamples.set(p.nome, [{ x: p.x, z: p.z, t: now }]);
         _posRender.set(p.nome, { x: p.x, z: p.z });
         continue;
       }
@@ -1198,23 +1202,44 @@ function _feedInterpolacao(pilotos) {
 
     _posJumpCandidate.delete(p.nome);
     _posLastSample.set(p.nome, { x: p.x, z: p.z, speed, t: now });
-    const atual = _posRender.get(p.nome) || { x: p.x, z: p.z };
-    _posTarget.set(p.nome, {
-      fromX: atual.x, fromZ: atual.z,
-      toX:   p.x,     toZ:   p.z,
-      t:     now,
-    });
+    const amostras = _posSamples.get(p.nome) || [];
+    amostras.push({ x: p.x, z: p.z, t: now });
+    while (amostras.length > 12) amostras.shift();
+    _posSamples.set(p.nome, amostras);
   }
 }
 
 function _tickInterpolacao() {
-  const now = performance.now();
-  for (const [nome, tgt] of _posTarget) {
-    const k = Math.min(1, (now - tgt.t) / _interpMs);
-    const e = k * k * (3 - 2 * k);
+  // Desenha o carro como ele estava ATRASO_RENDER_MS atras, interpolando
+  // entre as duas amostras reais que cercam esse instante. Como sempre ha
+  // amostra antes e depois, o movimento e continuo: sem salto, sem freada.
+  const alvo = performance.now() - ATRASO_RENDER_MS;
+  for (const [nome, amostras] of _posSamples) {
+    if (!amostras.length) continue;
+    const ultima = amostras[amostras.length - 1];
+    if (alvo >= ultima.t) {
+      // Pacote atrasou: segue na velocidade da ultima amostra por ate 200ms
+      const penultima = amostras[amostras.length - 2];
+      if (penultima && ultima.t > penultima.t) {
+        const dt = Math.min(200, alvo - ultima.t) / (ultima.t - penultima.t);
+        _posRender.set(nome, {
+          x: ultima.x + (ultima.x - penultima.x) * dt,
+          z: ultima.z + (ultima.z - penultima.z) * dt,
+        });
+      } else {
+        _posRender.set(nome, { x: ultima.x, z: ultima.z });
+      }
+      continue;
+    }
+    let i = amostras.length - 1;
+    while (i > 0 && amostras[i - 1].t > alvo) i--;
+    const b = amostras[i];
+    const a = amostras[i - 1] || b;
+    const span = b.t - a.t;
+    const k = span > 0 ? Math.min(1, Math.max(0, (alvo - a.t) / span)) : 1;
     _posRender.set(nome, {
-      x: tgt.fromX + (tgt.toX - tgt.fromX) * e,
-      z: tgt.fromZ + (tgt.toZ - tgt.fromZ) * e,
+      x: a.x + (b.x - a.x) * k,
+      z: a.z + (b.z - a.z) * k,
     });
   }
 }
@@ -1338,7 +1363,7 @@ function drawERS(b) {
     for (let i = 0; i < state.ersSamples.length - 1; i++) {
       const p1 = state.ersSamples[i];
       const p2 = state.ersSamples[i + 1];
-      if (Math.abs(p1.x - p2.x) > 500 || Math.abs(p1.z - p2.z) > 500) continue;
+      if (Math.hypot(p2.x - p1.x, p2.z - p1.z) > 60) continue;
 
       const [x1, y1] = worldToScreen(p1.x, p1.z, b);
       const [x2, y2] = worldToScreen(p2.x, p2.z, b);
@@ -3104,9 +3129,7 @@ let _lastLbRenderAt = 0;
 function renderLeaderboard(pilotos, sessao, force = false) {
   const body = document.getElementById('lbBody');
   const lapEl = document.getElementById('lbLap');
-  const total = sessao.total_voltas || 0;
-  const atual = sessao.volta_atual || 0;
-  const lapTxt = (total || atual) ? `LAP ${atual} / ${total || '?'}` : 'LIVE';
+  const lapTxt = _textoVoltaOuTempo(sessao);
   if (lapEl.textContent !== lapTxt) lapEl.textContent = lapTxt;
 
   if (!pilotos.length) {
@@ -3198,10 +3221,17 @@ function renderLeaderboard(pilotos, sessao, force = false) {
   }).join('');
 }
 
+let _tipoSessaoAtual = '';
 function formatLeaderboardGap(p, idx, leaderLap) {
   if (idx === 0) return { txt: 'Leader', cls: 'yellow' };
 
-  const lapsBehind = Math.max(0, (Number(leaderLap) || 0) - (Number(p.current_lap) || 0));
+  const _voltaPiloto = Number(p.current_lap) || 0;
+  const _voltaLider = Number(leaderLap) || 0;
+  // Volta atras so faz sentido em corrida: em treino/qualy cada um
+  // esta numa volta diferente e o "-1 LAP" e falso.
+  const _ehCorrida = !/short|qualy|qualif|practice|treino/i.test(_tipoSessaoAtual);
+  const lapsBehind = (_ehCorrida && _voltaPiloto > 0 && _voltaLider > 0)
+    ? Math.max(0, _voltaLider - _voltaPiloto) : 0;
   if (lapsBehind > 0) {
     return { txt: `-${lapsBehind} ${lapsBehind === 1 ? 'LAP' : 'LAPS'}`, cls: 'dim' };
   }
@@ -3758,14 +3788,38 @@ document.getElementById('btnToggleLb').onclick = () => {
   setTimeout(resize, 50);
 };
 
+
+// Short Practice / Qualy: mostra o tempo restante no lugar das voltas.
+let _tempoBaseSeg = 0;
+let _tempoBaseTs = 0;
+function _fmtTempoSessao() {
+  const seg = Math.max(0, _tempoBaseSeg - (Date.now() - _tempoBaseTs) / 1000);
+  return `${String(Math.floor(seg / 60)).padStart(2, '0')}:${String(Math.floor(seg % 60)).padStart(2, '0')}`;
+}
+setInterval(() => {
+  if (_tempoBaseSeg) _setText('sLap', _fmtTempoSessao());
+}, 250);
+
+function _textoVoltaOuTempo(sessao) {
+  const tipo = String(sessao.tipo_sessao || '');
+  const seg = Number(sessao.session_time_left);
+  if (/short|qualy|qualif|practice|treino/i.test(tipo) && Number.isFinite(seg) && seg > 0) {
+    if (seg !== _tempoBaseSeg) { _tempoBaseSeg = seg; _tempoBaseTs = Date.now(); }
+    return _fmtTempoSessao();
+  }
+  _tempoBaseSeg = 0;
+  const total = sessao.total_voltas || 0;
+  const atual = sessao.volta_atual || 0;
+  return total ? `LAP ${atual}/${total}` : 'LIVE';
+}
+
 function renderSessionBar(sessao) {
+  _tipoSessaoAtual = String(sessao.tipo_sessao || '');
   const pista = sessao.nome_pista || '—';
   const tipo  = sessao.tipo_sessao || '—';
   _setText('sNome', `${pista} : ${tipo}`);
 
-  const total = sessao.total_voltas || 0;
-  const atual = sessao.volta_atual || 0;
-  _setText('sLap', total ? `LAP ${atual}/${total}` : 'LIVE');
+  _setText('sLap', _textoVoltaOuTempo(sessao));
 
   const flag = flagName(sessao.bandeira || '—');
   const sc = (sessao.sc_status && sessao.sc_status !== 'Nenhum') ? sessao.sc_status : flag;
@@ -4119,7 +4173,17 @@ initTopPopovers();
 
 document.getElementById('btnResetPaineis')?.addEventListener('click', resetDragPanels);
 
+// Fator de carga da atualizacao dos pilotos: mede quanto tempo a busca +
+// processamento de TODOS os pilotos leva e ajusta o ritmo sozinho.
+// Carga baixa -> busca a cada 33ms. Carga alta -> espaça ate 200ms e
+// redesenha os paineis com menos frequencia, sem travar o movimento.
+let _cargaMs = 0;          // media movel do tempo de cada atualizacao
+let _fatorCarga = 0;       // 0 = leve, 1 = pesado
+let _proximaBuscaMs = 50;  // intervalo ate a proxima busca
+let _ultimoRenderPaineis = 0;
+
 async function tick() {
+  const _inicioTick = performance.now();
   try {
     const r = await fetch('/api/mapa_posicoes', { cache:'no-store' });
     if (!r.ok) return;
@@ -4187,15 +4251,21 @@ async function tick() {
 
     _feedInterpolacao(state.pilotos);
 
-    renderSessionBar(state.sessao);
-    renderPitWindow(state.sessao, state.pilotos);
-    renderComparePanel();
-    renderDRSPanel();
-    renderTemposPanel();
-    renderLeaderboard(state.pilotos, state.sessao);
-    renderToast(state.pilotos);
-    updateEngineerRadio(state.sessao, state.pilotos);
-    _layoutDefaultPanels();
+    // Paineis: 4x/s com carga leve, ate 1x/s com carga pesada.
+    // A posicao dos carros (interpolacao) nunca entra nesse freio.
+    const _intervaloPaineis = 250 + _fatorCarga * 750;
+    if (performance.now() - _ultimoRenderPaineis >= _intervaloPaineis) {
+      _ultimoRenderPaineis = performance.now();
+      renderSessionBar(state.sessao);
+      renderPitWindow(state.sessao, state.pilotos);
+      renderComparePanel();
+      renderDRSPanel();
+      renderTemposPanel();
+      renderLeaderboard(state.pilotos, state.sessao);
+      renderToast(state.pilotos);
+      updateEngineerRadio(state.sessao, state.pilotos);
+      _layoutDefaultPanels();
+    }
 
     if (state.selectedDriver) {
       const ainda = state.pilotos.find(x => x.nome === state.selectedDriver);
@@ -4271,13 +4341,20 @@ async function tick() {
 
     const totalPts = state.tracado.reduce((a, s) => a + s.length, 0);
     _setText('infoRodape',
-      `${state.pilotos.length} pilotos • ${totalPts} pts • ${state.tracado.length} seg • zoom ${state.escala.toFixed(2)}×`);
+      `${state.pilotos.length} pilotos • ${totalPts} pts • ${state.tracado.length} seg • zoom ${state.escala.toFixed(2)}× • carga ${Math.round(_fatorCarga * 100)}% (${Math.round(_cargaMs)}ms)`);
   } catch (e) { console.error('mapa:', e); }
+  // Fecha a medicao: tempo total desta atualizacao com todos os pilotos
+  const _duracao = performance.now() - _inicioTick;
+  _cargaMs = _cargaMs ? _cargaMs * 0.8 + _duracao * 0.2 : _duracao;
+  const _pilotos = (state.pilotos || []).length;
+  _fatorCarga = Math.min(1, Math.max(0,
+    (_cargaMs / 120) * 0.7 + (_pilotos / 22) * 0.3));
+  _proximaBuscaMs = Math.round(33 + _fatorCarga * 167); // 33ms .. 200ms
 }
 
 (async function loopTick() {
   await tick();
-  setTimeout(loopTick, 100);
+  setTimeout(loopTick, _proximaBuscaMs);
 })();
 
 (function renderLoop() {
